@@ -253,3 +253,46 @@ fn rollover_keeps_only_the_bounded_tail_of_a_busy_capture() {
         capture::KEEP
     );
 }
+
+#[test]
+fn seeking_keeps_the_selected_peer_until_its_packets_leave_the_capture() {
+    let receipt = |sequence, at_ms, peer: &str| api::DaemonEvent {
+        sequence,
+        at_ms,
+        event: Event::Received(api::PacketInfo {
+            peer: peer.into(),
+            frame: "sync".into(),
+            version: Some(10),
+            bytes: 640,
+        }),
+    };
+    let mut inspector = Inspector::default();
+    inspector.data.update(api::DaemonActivity {
+        run: "sample".into(),
+        now_ms: 3000,
+        dropped_through: 0,
+        latest: 2,
+        events: vec![receipt(1, 1000, "A"), receipt(2, 3000, "B")],
+    });
+    inspector.reindex();
+    inspector.jump(View::Exchange, 2);
+    let volumes = inspector.volumes;
+    inspector.seek(Some(2000));
+    assert_eq!(inspector.peer, "B");
+    assert!(inspector.index.peers["B"].incoming.is_empty());
+    assert_eq!(inspector.volumes, volumes);
+    inspector.seek(None);
+    assert_eq!(inspector.peer, "B");
+    assert_eq!(inspector.index.peers["B"].incoming, [2]);
+
+    inspector.data.update(api::DaemonActivity {
+        run: "sample".into(),
+        now_ms: 5000,
+        dropped_through: 3,
+        latest: 4,
+        events: vec![receipt(4, 5000, "A")],
+    });
+    inspector.reindex();
+    assert_eq!(inspector.peer, "A");
+    assert!(!inspector.index.peers.contains_key("B"));
+}

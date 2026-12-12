@@ -115,8 +115,16 @@ impl Capture {
             |event: &DaemonEvent| through.map_or(event.at_ms <= at, |end| event.sequence <= end);
         for event in &self.events {
             if !included(event) {
-                if let Event::Finished { sending, .. } = &event.event {
-                    index.later.insert(*sending, event.sequence);
+                match &event.event {
+                    // The peer picker spans the capture, even when a seek
+                    // leaves both lanes empty for the selected endpoint.
+                    Event::Received(info) | Event::Sending(info) => {
+                        index.peers.entry(info.peer.clone()).or_default();
+                    }
+                    Event::Finished { sending, .. } => {
+                        index.later.insert(*sending, event.sequence);
+                    }
+                    Event::Recorded { .. } => {}
                 }
                 continue;
             }
