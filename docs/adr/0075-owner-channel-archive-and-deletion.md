@@ -496,12 +496,14 @@ with the owner offline in the in-memory transport.
 
 In five [partition scenarios](../../crates/node/tests/features/sim/lifecycle/partition.feature),
 a member and a keyless mailbox held different proofs when the owner
-went offline. After reconnection both selected the portable archive with
-the lower statement commitment or the deletion, whichever side held it.
-The deletion holder purged retired history and restarted before
-reconnection. Both selections survived checkpoint replay. A member
-with a heads-only archive kept that boundary until it fetched the
-missing history for a portable archive from the mailbox after restart.
+went offline. When two portable archives competed, both holders chose
+the lower statement commitment. When an archive competed with deletion,
+both chose deletion even after the deletion holder purged retired history
+and restarted before reconnection. Both cases covered each direction of
+delivery and checkpoint replay. In the fifth case a member kept its
+heads-only archive and a pending portable archive across restart.
+It read the additional message only after fetching the missing history
+from the mailbox and verifying the new boundary.
 These checks use in-memory transport and node checkpoints.
 Run `cargo xtask scenario node lifecycle_partition` to repeat them.
 

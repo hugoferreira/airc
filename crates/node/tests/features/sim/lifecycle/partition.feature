@@ -15,7 +15,7 @@ Feature: Exchange competing lifecycle proofs after a partition
 
   Rule: Both holders select the archive with the lower statement commitment
 
-    Scenario Outline: The mailbox holds the <mailbox> during the partition
+    Scenario Outline: The mailbox holds the <mailbox> and the member holds the <member>
       Given the lifecycle statement archives the group as held by Alice
       When Alice approves the lifecycle statement as the creating owner
       And the parties package the portable lifecycle proof as "first archive"
@@ -84,15 +84,18 @@ Feature: Exchange competing lifecycle proofs after a partition
       And the replica for Ben selects "heads only"
       And Ben reads these messages: "Opening report"
       When Ben restarts from the checkpoint
-      And the replicas synchronize
-      And Ben records received lifecycle evidence
+      Then the replica for Ben awaits history for "extended archive"
+      And the replica for Ben selects "heads only"
+      When the replicas synchronize
+      Then Ben reads these messages: "Opening report"
+      When Ben records received lifecycle evidence
       Then the replica for Ben selects "extended archive"
       And the replica for Ben holds no pending archive
       And Ben reads these messages: "Opening report", "Final report"
 
   Rule: Both holders select deletion over an archive
 
-    Scenario Outline: The mailbox holds the <mailbox> during the partition
+    Scenario Outline: The mailbox holds the <mailbox> and the member holds the <member>
       Given the lifecycle statement archives the group as held by Alice
       When Alice approves the lifecycle statement as the creating owner
       And the parties package the portable lifecycle proof as "first archive"
