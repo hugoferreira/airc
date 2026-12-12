@@ -171,9 +171,10 @@ A wait also reads back the ordinary message before it checks the pending request
 | Given | `another member holds the signed deletion while the issuer is offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the invitee tries to join and exchanges messages with the holder in another group` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | Then | `the invitation remains pending without membership or a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee starts another join after the other holder goes offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the issuer returns and the invitee reconnects` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | Then | `the invitee receives the signed deletion and cannot read the group` | [Invitation lifecycle](../local_requests/invitation.rs) |
-| Then | `the deleted group is absent from the invitee's channel list` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the channel list omits the deleted group and shows the other join as pending` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the stopped invitee has a stale join record from before deletion` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | Then | `backup refuses to copy the stale join record` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the invitee starts again` | [Invitation lifecycle](../local_requests/invitation.rs) |

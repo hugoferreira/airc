@@ -27,7 +27,8 @@ struct Lifecycle {
     local: Local,
     invitation: Option<invitation::Fixture>,
     join_progress: Vec<u8>,
-    restored_owner: Option<Daemon>,
+    other_join: String,
+    peer_owner: Option<Daemon>,
     desktop_lock: Option<std::fs::File>,
     channel: String,
     name: String,
@@ -548,12 +549,12 @@ async fn reconnect(s: &mut Lifecycle) {
     })
     .await
     .expect("the member did not learn the deletion");
-    s.restored_owner = Some(owner);
+    s.peer_owner = Some(owner);
 }
 
 #[then(regex = r"^the owner sees the member's proof receipt (alone|and signed deletion claim)$")]
 async fn peer_claim(s: &mut Lifecycle, expected: String) {
-    let owner = s.restored_owner.as_ref().unwrap();
+    let owner = s.peer_owner.as_ref().unwrap();
     let applied = expected != "alone";
     let member = s.local.running().status().await.endpoint;
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -577,7 +578,7 @@ async fn peer_claim(s: &mut Lifecycle, expected: String) {
     .await
     .expect("missing proof receipt or signed deletion claim");
     if applied {
-        s.restored_owner.take().unwrap().stop().await;
+        s.peer_owner.take().unwrap().stop().await;
     } else {
         assert_eq!(s.status().await.purge, api::LifecyclePurge::Pending);
     }

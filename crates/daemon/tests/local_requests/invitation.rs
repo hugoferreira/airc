@@ -19,8 +19,22 @@ pub(super) struct Fixture {
     invitee: Daemon,
     invite: api::Invite,
     compact: bool,
-    issuer_paths: Paths,
     issuer_addr: String,
+}
+
+async fn issue(issuer: &Daemon, channel: &str, compact: bool) -> api::Invite {
+    let op = if compact {
+        "channel_invite_compact"
+    } else {
+        "channel_invite"
+    };
+    let invite = issuer
+        .call(json!({
+            "op": op, "channel": channel, "role": "reader", "history": "full",
+            "ttl_ms": 300_000, "uses": 1
+        }))
+        .await;
+    serde_json::from_value(invite).unwrap()
 }
 
 #[given(regex = r"^the issuer has given the invitee an unused (full|compact) invitation$")]
@@ -39,23 +53,11 @@ async fn invitation(s: &mut Lifecycle, format: String) {
     holder.join_writer(&issuer, &s.channel).await;
     holder.wait_for_admission(&s.channel).await;
     let compact = format == "compact";
-    let op = if compact {
-        "channel_invite_compact"
-    } else {
-        "channel_invite"
-    };
-    let invite = issuer
-        .call(json!({
-            "op": op, "channel": s.channel, "role": "reader", "history": "full",
-            "ttl_ms": 300_000, "uses": 1
-        }))
-        .await;
     s.invitation = Some(Fixture {
         holder,
         invitee: Daemon::start(&invitee_paths).await,
-        invite: serde_json::from_value(invite).unwrap(),
+        invite: issue(&issuer, &s.channel, compact).await,
         compact,
-        issuer_paths,
         issuer_addr: issuer.status().await.addr,
     });
     s.local.daemon = Some(issuer);
@@ -147,9 +149,6 @@ async fn pending(s: &mut Lifecycle) {
         "{:?}",
         group.join_stage
     );
-    s.join_progress = airc_store::read_private(&f.invitee.paths.journal(), JOIN_PROGRESS)
-        .unwrap()
-        .unwrap();
     if f.compact {
         assert!(group.can_cancel_join);
     } else {
@@ -174,37 +173,59 @@ async fn pending(s: &mut Lifecycle) {
     }
 }
 
+#[when("the invitee starts another join after the other holder goes offline")]
+async fn other_join(s: &mut Lifecycle) {
+    let f = s.invitation.take().unwrap();
+    s.other_join = f.holder.create_group("Later").await.channel;
+    let other = issue(&f.holder, &s.other_join, false).await;
+    f.holder.stop().await;
+    let pending: api::Channel = f
+        .invitee
+        .request(api::Request::ChannelJoin {
+            channel: other.invite,
+        })
+        .await;
+    assert!(!pending.member && pending.join_stage.is_some());
+    s.join_progress = airc_store::read_private(&f.invitee.paths.journal(), JOIN_PROGRESS)
+        .unwrap()
+        .unwrap();
+    s.local.daemon = Some(f.invitee);
+}
+
 #[when("the issuer returns and the invitee reconnects")]
 async fn reconnect(s: &mut Lifecycle) {
-    let f = s.invitation.as_ref().unwrap();
-    let issuer = Daemon::start(&f.issuer_paths).await;
-    f.invitee
+    let issuer = Daemon::start(&Paths::at(s.local.directory.path().join("issuer"))).await;
+    s.local
+        .running()
         .call(json!({"op":"peer_add","addr":issuer.status().await.addr}))
         .await;
-    s.local.daemon = Some(issuer);
+    s.peer_owner = Some(issuer);
 }
 
 #[then("the invitee receives the signed deletion and cannot read the group")]
 async fn deleted(s: &mut Lifecycle) {
-    let f = s.invitation.take().unwrap();
-    wait_for_proof(&f.invitee, s).await;
-    let read = f
-        .invitee
+    let invitee = s.local.running();
+    wait_for_proof(invitee, s).await;
+    let read = invitee
         .try_call(json!({"op":"message_read","channel":s.channel}))
         .await;
     assert!(
         matches!(&read, Err(client::Error::Api(e)) if e.code == "deleted_channel"),
         "{read:?}"
     );
-    f.holder.stop().await;
-    s.local.daemon.replace(f.invitee).unwrap().stop().await;
+    s.peer_owner.take().unwrap().stop().await;
 }
 
-#[then("the deleted group is absent from the invitee's channel list")]
+#[then("the channel list omits the deleted group and shows the other join as pending")]
 async fn absent(s: &mut Lifecycle) {
     let list = s.local.running().call(json!({"op":"channel_list"})).await;
     let channels: Vec<api::Channel> = serde_json::from_value(list["channels"].clone()).unwrap();
     assert!(!channels.iter().any(|group| group.channel == s.channel));
+    assert!(
+        channels.iter().any(|group| group.channel == s.other_join
+            && !group.member
+            && group.join_stage.is_some())
+    );
     assert!(
         channels
             .iter()
@@ -217,7 +238,7 @@ async fn stale(s: &mut Lifecycle) {
     let invitee = s.local.daemon.take().unwrap();
     let paths = invitee.paths.clone();
     invitee.stop().await;
-    // A stopped backup must also work before rebuilding an older journal.
+    // Isolate the stale record as the only new reason to refuse backup.
     airc_daemon::backup(&paths, &s.local.directory.path().join("clean")).unwrap();
     let (mut journal, _) = Journal::open(&paths).unwrap();
     journal

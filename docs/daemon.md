@@ -708,7 +708,8 @@ An unused invitation can retrieve a deletion proof only from its issuer.
 If the issuer is offline, the join can remain pending even when another
 holder of the proof is online. After verifying the deletion, the daemon
 removes the group from the channel list and reclaims its join progress.
-`airc channel lifecycle CHANNEL` still reports the deletion and proof digest.
+The `channel_lifecycle_status` response still includes the deletion and its
+proof digest.
 
 Without an invitation, three tokens are exchanged, and Alice decides whom she admits:
 

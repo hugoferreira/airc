@@ -82,13 +82,12 @@ impl State {
     /// The tombstone is durable before the driver removes join progress.
     pub(super) fn reclaim_deleted(
         &mut self,
-        node: &airc_node::Node,
+        deleted: &BTreeSet<ChannelId>,
         journal: &mut Journal,
         paths: &Paths,
     ) -> Result<(), state::Error> {
         let before = self.0.len();
-        self.0
-            .retain(|channel, _| node.require_not_deleted(channel).is_ok());
+        self.0.retain(|channel, _| !deleted.contains(channel));
         if self.0.len() != before {
             journal.replace_private_for_purge(KEY, &self.encode(paths)?)?;
         }

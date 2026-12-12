@@ -528,12 +528,14 @@ to repeat it.
 The [offline issuer scenarios](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
 use three loopback daemons. While the issuer was offline, the invitee
 exchanged messages in a separate group with a member holding the deletion
-proof. Both full and compact invitations remained pending. When the issuer
-returned, the invitee received the exact signed deletion, refused reads
-and removed the group from its channel list. A stopped backup refused
-a journal with the earlier join progress restored. Restart reclaimed that
-record and allowed backup. The scenarios use the original issuer route
-throughout. They do not present an invitation to another holder.
+proof. Both full and compact invitations remained pending. The other holder
+went offline. When the issuer returned, the invitee received the exact
+signed deletion, refused reads and removed the group from its channel
+list. An unrelated join stayed pending across deletion and restart.
+A stopped backup refused a journal with the earlier join progress
+restored. Restart reclaimed that record and allowed backup. The scenarios
+use the original issuer route throughout. They do not present an
+invitation to another holder.
 
 Saved state format 9 replaces an issuer's usable full invitation with
 channel- and expiry-bound verifiers after a selected archive or deletion.
