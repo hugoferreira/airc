@@ -16,6 +16,7 @@ use airc_proto::{ChannelId, TransportKind};
 use airc_runtime::{LifecycleReceiptOutcome, fixtures};
 
 mod common;
+use common::compact_has_bytes;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_closed_full_invitation_can_only_retrieve_the_tombstone_after_restart() {
@@ -332,11 +333,6 @@ fn compact_join(invite: &text::compact::Invitation) -> Request {
     Request::ChannelJoin {
         channel: text::compact::invitation(invite).unwrap(),
     }
-}
-
-fn compact_has_bytes(paths: &Paths, bytes: &[u8]) -> bool {
-    common::compact_state(paths)
-        .is_some_and(|state| state.windows(bytes.len()).any(|part| part == bytes))
 }
 
 fn issuer_group(paths: &Paths, at: u64) -> (Node, ChannelId, PublicKey, SecretKey) {
