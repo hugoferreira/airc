@@ -445,9 +445,82 @@ impl Progress {
     }
 }
 
+/// egui prefers breaking at a hyphen or the last punctuation mark, even
+/// inside a filename or line range. For paths wider than a whole line,
+/// wrap at directory boundaries first. Only the layout sees these breaks.
+fn layout_prose(ui: &Ui, job: egui::text::LayoutJob, links: &[markdown::Link]) -> Arc<Galley> {
+    let mut breaks = Vec::new();
+    for link in links
+        .iter()
+        .filter(|link| link.forge == Some(crate::forge::Kind::File))
+    {
+        // A file and all its ranges share one monospaced section.
+        let start = link.label.start + markdown::FORGE_ICON_SPACE.len();
+        let Ok(index) = job
+            .sections
+            .binary_search_by_key(&start, |s| s.byte_range.start.0)
+        else {
+            continue;
+        };
+        let section = &job.sections[index];
+        let path = &job.text[start..section.byte_range.end.0];
+        let font = &section.format.font_id;
+        let cell = ui.fonts_mut(|fonts| fonts.glyph_width(font, '/'));
+        let width = job.wrap.max_width - section.format.background_margin.sum().x;
+        let mut room = width - font.size * 1.5; // the file icon
+        let mut offset = start;
+        for part in path.split_inclusive('/') {
+            let advance = part.len() as f32 * cell;
+            if advance > room && offset > start {
+                breaks.push(offset);
+                room = width;
+            }
+            room -= advance;
+            offset += part.len();
+        }
+    }
+    if breaks.is_empty() {
+        return ui.painter().layout_job(job);
+    }
+    let mut wrapped = job.clone();
+    wrapped.text.clear();
+    let mut last = 0;
+    for &at in &breaks {
+        wrapped.text.push_str(&job.text[last..at]);
+        wrapped.text.push('\n');
+        last = at;
+    }
+    wrapped.text.push_str(&job.text[last..]);
+    let mut count = 0;
+    for section in &mut wrapped.sections {
+        section.byte_range.start.0 += count;
+        while breaks
+            .get(count)
+            .is_some_and(|&at| at < section.byte_range.end.0)
+        {
+            count += 1;
+        }
+        section.byte_range.end.0 += count;
+    }
+    let mut galley = ui.painter().layout_job(wrapped);
+    let layout = Arc::make_mut(&mut galley);
+    // Restore soft wraps for selection, copying and link hit testing.
+    let mut soft = breaks
+        .into_iter()
+        .enumerate()
+        .map(|(i, at)| at + i)
+        .peekable();
+    let rows = layout.rows.iter_mut().filter(|row| row.ends_with_newline);
+    for (row, (at, _)) in rows.zip(layout.job.text.match_indices('\n')) {
+        row.ends_with_newline = soft.next_if_eq(&at).is_none();
+    }
+    layout.job = Arc::new(job);
+    galley
+}
+
 impl Text {
     fn new(ui: &Ui, text: markdown::Text) -> Self {
-        let galley = ui.painter().layout_job(text.job);
+        let galley = layout_prose(ui, text.job, &text.links);
         let icons = text
             .links
             .iter()
@@ -711,6 +784,16 @@ fn link_response(ui: &Ui, response: egui::Response, link: &markdown::Link) {
     let opens = link.opens();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, opens, &url));
     if opens {
+        if link.forge == Some(crate::forge::Kind::Commit)
+            && let Some((_, hash)) = link.url.rsplit_once('/')
+        {
+            response.context_menu(|ui| {
+                if Icon::Copy.menu_item(ui, "Copy commit hash").clicked() {
+                    ui.ctx().copy_text(hash.to_owned());
+                    ui.close();
+                }
+            });
+        }
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(format!("Open {url}"))
@@ -796,9 +879,12 @@ fn link_rects(
         let first = before.chars().count();
         let mut line: Option<Rect> = None;
         for index in first..first + label.chars().count() {
-            let from = galley.pos_from_cursor(CCursor::new(index));
+            let from = galley.pos_from_cursor(CCursor {
+                prefer_next_row: true,
+                ..CCursor::new(index)
+            });
             let to = galley.pos_from_cursor(CCursor::new(index + 1));
-            // The cursor after a line's last character is on the next line.
+            // Hidden characters of a shortened hash take no space.
             if to.top() != from.top() || to.left() <= from.left() {
                 continue;
             }
@@ -905,6 +991,63 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_files_keep_their_text_and_link_at_the_start_of_a_line() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let forge = crate::forge::Forge::new(&airc_api::api::Forge {
+            provider: airc_api::api::ForgeProvider::Github,
+            base_url: "https://github.com".to_owned(),
+            repository: Some("team/repo".to_owned()),
+        })
+        .unwrap();
+        let path = "crates/daemon/src/server/join.rs:242-244";
+        let source = format!("See `{path}`.\n\nAlso {path}.");
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let view = markdown::layout_message(
+                &ctx,
+                None,
+                Some(&forge),
+                &source,
+                290.0,
+                &Typography::default(),
+                &[],
+            );
+            let [markdown::Part::Text(part)] = view.parts.as_slice() else {
+                panic!()
+            };
+            let text = Text::new(ui, part.clone());
+            let galley = &text.galley;
+            assert_eq!(galley.text(), part.job.text);
+            assert_eq!(
+                galley
+                    .rows
+                    .iter()
+                    .filter(|row| row.ends_with_newline)
+                    .count(),
+                2
+            );
+            assert_eq!(
+                galley
+                    .rows
+                    .iter()
+                    .filter(|row| row.text().starts_with("join.rs:242-244"))
+                    .count(),
+                2
+            );
+            for (byte, _) in galley.text().match_indices("join.rs") {
+                let (_, glyph) = glyph_rect(galley, byte).unwrap();
+                assert!(
+                    text.links
+                        .iter()
+                        .any(|(rect, link)| rect.contains(glyph.center())
+                            && link.url.ends_with("join.rs#L242-L244"))
+                );
+            }
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
     fn a_forge_reference_draws_its_icon_and_opens_on_the_forge() {
         let ctx = Context::default();
         theme::install(&ctx);
@@ -915,7 +1058,7 @@ mod tests {
             repository: Some("hugoferreira/airc".to_owned()),
         })
         .unwrap();
-        let source = "Merged hugoferreira/homebrew-tap#2, see 13f61e9 and `765d0114`. \
+        let source = "Merged hugoferreira/homebrew-tap#2, see 13f61e9 and `765d0114abcdef1234567890abcdef1234567890`. \
             See `scripts/development-agents/deploy.py:185-201`.";
         let origin = pos2(12.0, 12.0);
         let mut body = None;
@@ -990,7 +1133,7 @@ mod tests {
             ),
             (
                 shown.find("765d0114").unwrap(),
-                "https://github.com/hugoferreira/airc/commit/765d0114",
+                "https://github.com/hugoferreira/airc/commit/765d0114abcdef1234567890abcdef1234567890",
             ),
             (
                 shown.find("185-201").unwrap(),
@@ -1011,6 +1154,41 @@ mod tests {
                 matches!(command, OutputCommand::OpenUrl(url) if url.url == destination)
             }));
         }
+
+        ctx.global_style_mut(|style| style.animation_time = 0.0);
+        let mut right_click = |pos| {
+            let button = PointerButton::Secondary;
+            let event = |pressed| Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(vec![Event::PointerMoved(pos), event(true)]);
+            draw(vec![event(false)]);
+            draw(vec![])
+        };
+        let (_, hash) = glyph_rect(&text.galley, shown.find("765d0114").unwrap()).unwrap();
+        let menu = right_click(text.pos + hash.center().to_vec2());
+        let copy = menu
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(item) if item.galley.text() == "Copy commit hash" => {
+                    Some(item.pos + item.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .expect("copy action on a commit link");
+        let button = |pressed| Event::PointerButton {
+            pos: copy,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(vec![Event::PointerMoved(copy), button(true)]);
+        let copied = draw(vec![button(false)]);
+        assert!(copied.platform_output.commands.iter().any(|command| matches!(command, OutputCommand::CopyText(value) if value=="765d0114abcdef1234567890abcdef1234567890")));
     }
 
     const CHECKLIST: &str = "Progress so far:\n\n- [x] Locate the checkout and its state\n\

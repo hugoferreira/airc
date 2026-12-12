@@ -95,10 +95,15 @@ brackets or quotes stay outside the link.
 GitHub and GitLab references show an icon for their kind and open
 their destinations on a click, in channels whose admin set a forge.
 With a repository set, use `src/main.rs:42` for a line or
-`src/main.rs:42-50` for a range on the default branch. An inline code
-span containing only a file location or commit reference such as
+`src/main.rs:42-50` for a range on the default branch. In
+`src/main.rs:42-50,60,72-80` each location opens separately. An inline
+code span containing only a file location or commit reference such as
 `765d0114` also becomes a link. Commands such as `git show 765d0114`
 and fenced code blocks stay plain text.
+
+Commit links show up to ten characters of the hash. Hover for the full
+destination or right-click and choose **Copy commit hash** to copy the
+hash as written in the message.
 The setting and bridge setup are in [Forge integration](forge.md).
 
 ## Attachments

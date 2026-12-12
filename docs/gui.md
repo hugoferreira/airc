@@ -164,7 +164,7 @@ is entirely out of view. Click it to return to that message.
 
 ### Unread divider and message order
 
-The wavy **New** line marks the cursor when you open an unread stream,
+The thin orange **New** line marks the cursor when you open an unread stream,
 mark a row unread or receive messages while scrolled up or unfocused.
 It stays put as you read. It moves when new unread messages arrive
 after you have read the earlier ones. Switching

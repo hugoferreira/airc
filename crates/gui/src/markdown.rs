@@ -6,7 +6,7 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Par
 
 use crate::typography::Typography;
 use crate::{identifiers, syntax, theme};
-use theme::{MUTED, SURFACE, TEXT, accent};
+use theme::{INLINE_CODE, MUTED, PROSE, TEXT, accent};
 
 mod plain;
 pub(crate) use plain::plain_text;
@@ -683,10 +683,11 @@ impl<'a> Renderer<'a> {
 
         // Only a whole commit or file reference. Keep commands and link labels literal.
         if self.links.is_empty()
-            && let Some((url, kind @ (Kind::Commit | Kind::File))) =
-                self.forge.and_then(|forge| forge.destination(text))
+            && let Some(found) = self.forge.and_then(|forge| forge.first(text))
+            && found.range == (0..text.len())
+            && matches!(found.kind, Kind::Commit | Kind::File)
         {
-            self.write_link(text, url, Some(kind), &self.code_style());
+            self.write_reference(text, found, &self.code_style());
         } else {
             self.write_code(text);
         }
@@ -827,23 +828,42 @@ impl<'a> Renderer<'a> {
         while self.links.is_empty() {
             let web = address(text);
             let limit = web.as_ref().map_or(text.len(), |range| range.start);
-            let next = self
-                .forge
-                .and_then(|forge| forge.first(&text[..limit]))
-                .map(|found| (found.range, found.url, Some(found.kind)))
-                .or_else(|| web.map(|range| (range.clone(), text[range].to_owned(), None)));
-            let Some((range, url, forge)) = next else {
-                break;
-            };
-            if range.start > 0 {
+            if let Some(found) = self.forge.and_then(|forge| forge.first(&text[..limit])) {
+                let end = found.range.end;
+                self.words(&text[..found.range.start], style.clone());
+                self.write_reference(text, found, &style);
+                text = &text[end..];
+            } else if let Some(range) = web {
                 self.words(&text[..range.start], style.clone());
+                let label = &text[range.clone()];
+                let link = self.write_link(label, label.to_owned(), None, &style);
+                self.targets.push(link);
+                text = &text[range.end..];
+            } else {
+                break;
             }
-            self.write_link(&text[range.clone()], url, forge, &style);
-            text = &text[range.end..];
         }
         if !text.is_empty() {
             self.words(text, style);
         }
+    }
+
+    fn write_reference(&mut self, text: &str, found: crate::forge::Reference, style: &TextFormat) {
+        let label = &text[found.range];
+        let mut link = self.write_link(label, found.url, Some(found.kind), style);
+        // Keep one icon and a continuous code background across all ranges.
+        let end = self.job.text.len();
+        for (start, url) in found.lines {
+            let start = end - label.len() + start;
+            link.label.end = start - 1;
+            self.targets.push(link);
+            link = Link {
+                label: start..end,
+                url,
+                forge: None,
+            };
+        }
+        self.targets.push(link);
     }
 
     fn write_link(
@@ -852,7 +872,7 @@ impl<'a> Renderer<'a> {
         url: String,
         forge: Option<crate::forge::Kind>,
         style: &TextFormat,
-    ) {
+    ) -> Link {
         self.flush_break();
         let offset = self.job.text.len();
         if forge.is_some() {
@@ -862,6 +882,8 @@ impl<'a> Renderer<'a> {
                 FORGE_ICON_SPACE,
                 TextFormat {
                     color: accent(),
+                    background: Color32::TRANSPARENT,
+                    background_margin: egui::Margin::ZERO,
                     extra_letter_spacing: style.font_id.size * 0.3,
                     ..style.clone()
                 },
@@ -872,27 +894,56 @@ impl<'a> Renderer<'a> {
             underline: Stroke::new(1.0, accent()),
             ..style.clone()
         };
-        if forge.is_some() && label.contains('/') {
-            // One font for a reference that names its repository: the
-            // underline of each section follows its own font, so a
-            // monospace hash inside it would step the line.
-            self.flush_break();
+        if forge == Some(crate::forge::Kind::File) {
+            self.job.append(
+                label,
+                0.0,
+                TextFormat {
+                    font_id: FontId::monospace(self.typography.code_size()),
+                    color: TEXT.lerp_to_gamma(accent(), 0.65),
+                    underline: Stroke::new(1.0, accent().gamma_multiply(0.45)),
+                    ..format
+                },
+            );
+        } else if forge == Some(crate::forge::Kind::Commit) {
+            let hash = label.rsplit('@').next().unwrap_or(label);
+            let (visible, suffix) = label.split_at(label.len() - hash.len().saturating_sub(10));
+            let mut format = format;
+            if !label.contains('/') && format.font_id.family != FontFamily::Monospace {
+                format.font_id =
+                    FontId::monospace(crate::typography::monospaced(format.font_id.size));
+            }
+            self.job.append(visible, 0.0, format);
+            // Keep the whole hash in egui's selectable text while only
+            // the identifying prefix takes space on the line.
+            if !suffix.is_empty() {
+                self.job.append(
+                    suffix,
+                    0.0,
+                    TextFormat {
+                        line_height: style.line_height,
+                        ..TextFormat::simple(FontId::monospace(f32::EPSILON), Color32::TRANSPARENT)
+                    },
+                );
+            }
+        } else if forge.is_some() && label.contains('/') {
+            // Keep a single underline across the repository and issue number.
             self.job.append(&theme::literal(label, true), 0.0, format);
         } else {
             self.write(label, format);
         }
-        self.targets.push(Link {
+        Link {
             label: offset..self.job.text.len(),
             url,
             forge,
-        });
+        }
     }
 
     /// Writes text that holds no link, with each mention in it marked.
     fn words(&mut self, mut text: &str, style: TextFormat) {
         while let Some(found) = crate::mention::first(text, self.addressed) {
             if found.start > 0 {
-                self.write(&text[..found.start], style.clone());
+                self.prose(&text[..found.start], style.clone());
             }
             self.write(
                 &text[found.clone()],
@@ -905,8 +956,37 @@ impl<'a> Renderer<'a> {
             text = &text[found.end..];
         }
         if !text.is_empty() {
-            self.write(text, style);
+            self.prose(text, style);
         }
+    }
+
+    /// Keep a measurement on one line. Code, destinations and literal
+    /// link labels bypass this substitution.
+    fn prose(&mut self, text: &str, style: TextFormat) {
+        const UNITS: &[&str] = &[
+            "ns", "µs", "μs", "us", "ms", "s", "sec", "min", "h", "B", "kB", "KB", "MB", "GB",
+            "TB", "KiB", "MiB", "GiB", "TiB", "Hz", "kHz", "MHz", "GHz", "px", "pt", "%", "°C",
+            "°F", "mm", "cm", "m", "km", "g", "kg",
+        ];
+        let mut start = 0;
+        if self.links.is_empty() {
+            for (space, _) in text.match_indices(' ') {
+                if !text[..space].ends_with(|ch: char| ch.is_ascii_digit()) {
+                    continue;
+                }
+                let next = &text[space + 1..];
+                let unit = next
+                    .split(|ch: char| !ch.is_alphanumeric() && !matches!(ch, '%' | '°' | '_'))
+                    .next()
+                    .unwrap_or_default();
+                if UNITS.contains(&unit) {
+                    self.write(&text[start..space], style.clone());
+                    self.write("\u{a0}", style.clone());
+                    start = space + 1;
+                }
+            }
+        }
+        self.write(&text[start..], style);
     }
 
     fn style(&self) -> TextFormat {
@@ -917,10 +997,14 @@ impl<'a> Renderer<'a> {
         });
         let mut style = match level {
             Some(level) => self.typography.heading(level, Color32::WHITE),
-            None if self.strong != 0 || self.table_header => self.typography.strong(Color32::WHITE),
+            None if self.table_header => TextFormat {
+                font_id: FontId::new(self.typography.size, theme::bold_family()),
+                ..self.typography.body(Color32::WHITE)
+            },
+            None if self.strong != 0 => self.typography.strong(Color32::WHITE),
             None => self
                 .typography
-                .body(if self.quote > 0 { MUTED } else { TEXT }),
+                .body(if self.quote > 0 { MUTED } else { PROSE }),
         };
         style.italics = self.emphasis != 0;
         // The text of a finished checklist item recedes.
@@ -941,7 +1025,10 @@ impl<'a> Renderer<'a> {
         let style = self.style();
         TextFormat {
             font_id: FontId::new(self.typography.code_size(), FontFamily::Monospace),
-            background: SURFACE,
+            background: INLINE_CODE,
+            background_margin: egui::Margin::symmetric(3, 0),
+            background_corner_radius: egui::CornerRadius::same(3),
+            expand_bg: 0.0,
             line_height: Some(self.typography.leading()),
             ..style
         }
@@ -1075,9 +1162,9 @@ mod tests {
         };
         assert_eq!(color("Locate"), MUTED);
         assert_eq!(color("Numbered"), MUTED);
-        assert_eq!(color("Build"), TEXT);
-        assert_eq!(color("Publish"), TEXT);
-        assert_eq!(color("A plain"), TEXT);
+        assert_eq!(color("Build"), PROSE);
+        assert_eq!(color("Publish"), PROSE);
+        assert_eq!(color("A plain"), PROSE);
     }
 
     #[test]
@@ -1212,6 +1299,107 @@ Another list:
     }
 
     #[test]
+    fn measurements_wrap_together_in_prose_only() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let job = layout(
+                "Wait for 100 ms. 1.5 MiB, 3 messages. `20 ms` [10 ms](https://example.org)",
+                90.0,
+                &Typography::default(),
+            );
+            let galley = ui.painter().layout_job(job);
+            assert!(
+                galley
+                    .rows
+                    .iter()
+                    .any(|row| row.text().contains("100\u{a0}ms"))
+            );
+            assert!(
+                galley
+                    .text()
+                    .contains("1.5\u{a0}MiB, 3 messages. 20 ms 10 ms")
+            );
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn file_ranges_share_an_icon_and_have_individual_destinations() {
+        let ctx = egui::Context::default();
+        let forge = crate::forge::Forge::new(&airc_api::api::Forge {
+            provider: airc_api::api::ForgeProvider::Github,
+            base_url: "https://github.com".to_owned(),
+            repository: Some("team/repo".to_owned()),
+        })
+        .unwrap();
+        let path = "src/main.rs:158-164,238-250,260";
+        for source in [format!("See {path}."), format!("See `{path}`.")] {
+            let view = layout_message(
+                &ctx,
+                None,
+                Some(&forge),
+                &source,
+                400.0,
+                &Typography::default(),
+                &[],
+            );
+            let [Part::Text(text)] = view.parts.as_slice() else {
+                panic!()
+            };
+            assert_eq!(text.job.text, format!("See {FORGE_ICON_SPACE}{path}."));
+            assert_eq!(text.links.len(), 3);
+            for (link, (label, anchor)) in text.links.iter().zip([
+                ("src/main.rs:158-164", "L158-L164"),
+                ("238-250", "L238-L250"),
+                ("260", "L260"),
+            ]) {
+                assert_eq!(text.job.text[link.label.clone()].trim(), label);
+                assert_eq!(
+                    link.url,
+                    format!("https://github.com/team/repo/blob/HEAD/src/main.rs#{anchor}")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn commit_prefix_preserves_the_full_hash_for_selection() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let forge = crate::forge::Forge::new(&airc_api::api::Forge {
+            provider: airc_api::api::ForgeProvider::Github,
+            base_url: "https://github.com".to_owned(),
+            repository: Some("team/repo".to_owned()),
+        })
+        .unwrap();
+        let hash = "3537f52a543a4e3c75eb27fa8bb03c3a4c8b24dd";
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let draw = |hash: &str| {
+                let view = layout_message(
+                    &ctx,
+                    None,
+                    Some(&forge),
+                    hash,
+                    600.0,
+                    &Typography::default(),
+                    &[],
+                );
+                let [Part::Text(text)] = view.parts.as_slice() else {
+                    panic!()
+                };
+                assert_eq!(text.links.len(), 1);
+                assert!(text.links[0].url.ends_with(hash));
+                ui.painter().layout_job(text.job.clone())
+            };
+            let full = draw(hash);
+            assert!(full.text().ends_with(hash));
+            assert_eq!(full.size(), draw(&hash[..10]).size());
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
     fn a_repository_reference_keeps_one_font_and_a_bare_hash_its_identifier_font() {
         let ctx = egui::Context::default();
         let forge = crate::forge::Forge::new(&airc_api::api::Forge {
@@ -1328,7 +1516,7 @@ Another list:
                 .job
                 .sections
                 .iter()
-                .any(|s| s.format.background == SURFACE)
+                .any(|s| s.format.background == INLINE_CODE)
         );
         assert_eq!(code.language, "Rust");
         assert_eq!(code.text, "\tlet café = 3;\n// � https://example.test\n");

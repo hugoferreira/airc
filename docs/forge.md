@@ -33,9 +33,11 @@ A bare abbreviated hash needs at least one hexadecimal letter. GitLab
 settings support nested groups and deployments under a URL path.
 
 With a repository set, `src/main.rs:42` links to a line and
-`scripts/development-agents/deploy.py:185-201` links to a range. Paths
-start at the repository root. Links use the default branch at the time
-you open them, so line numbers can shift as the file changes.
+`scripts/development-agents/deploy.py:185-201` links to a range.
+Separate additional lines or ranges with commas, as in
+`src/main.rs:42,48-52`. Each opens its own link. Paths start at the
+repository root. Links use the default branch at the time you open them,
+so line numbers can shift as the file changes.
 
 The desktop draws an icon before each reference. It builds the destination
 locally and opens it in the browser when clicked. It does not contact the

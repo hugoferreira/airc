@@ -73,7 +73,12 @@ mod scale {
 }
 
 const LATO: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
+const LATO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Lato-SemiBold.ttf");
 const LATO_BOLD: &[u8] = include_bytes!("../assets/fonts/Lato-Bold.ttf");
+
+fn semibold_family() -> FontFamily {
+    FontFamily::Name("message-semibold".into())
+}
 
 /// The family of bold proportional text.
 pub(crate) fn bold_family() -> FontFamily {
@@ -128,9 +133,14 @@ impl Typography {
     pub(crate) fn fonts(&self) -> FontDefinitions {
         let mut fonts = FontDefinitions::default();
         let mut bold = fonts.families[&FontFamily::Proportional].clone();
+        let mut semibold = bold.clone();
         match self.font {
             Face::Lato => {
-                for (name, bytes) in [("lato", LATO), ("lato-bold", LATO_BOLD)] {
+                for (name, bytes) in [
+                    ("lato", LATO),
+                    ("lato-semibold", LATO_SEMIBOLD),
+                    ("lato-bold", LATO_BOLD),
+                ] {
                     fonts
                         .font_data
                         .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
@@ -141,10 +151,12 @@ impl Typography {
                     .or_default()
                     .insert(0, "lato".to_owned());
                 bold.insert(0, "lato-bold".to_owned());
+                semibold.insert(0, "lato-semibold".to_owned());
             }
             Face::Ubuntu => {}
         }
         fonts.families.insert(bold_family(), bold);
+        fonts.families.insert(semibold_family(), semibold);
         // egui centres each face in the line by its own ascent and descent,
         // which leaves the monospaced face above the baseline of the text
         // around it. The shift is the difference between the two centres,
@@ -169,9 +181,9 @@ impl Typography {
         self.set(FontId::proportional(self.size), color)
     }
 
-    /// Bold message text.
+    /// Strong emphasis within a paragraph.
     pub(crate) fn strong(&self, color: Color32) -> TextFormat {
-        self.set(FontId::new(self.size, bold_family()), color)
+        self.set(FontId::new(self.size, semibold_family()), color)
     }
 
     /// A heading of message text. Levels past the third are set as the

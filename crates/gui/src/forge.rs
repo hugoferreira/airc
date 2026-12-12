@@ -42,6 +42,8 @@ pub(crate) struct Reference {
     pub range: Range<usize>,
     pub url: String,
     pub kind: Kind,
+    /// Additional comma-separated line ranges, by byte offset in the label.
+    pub lines: Vec<(usize, String)>,
 }
 
 /// The forge of each conversation this client knows the settings of.
@@ -174,10 +176,29 @@ impl Forge {
                 && whole
                 && let Some((url, kind)) = self.destination(word)
             {
+                let mut length = word.len();
+                let mut lines = Vec::new();
+                if kind == Kind::File
+                    && let Some((file, _)) = word.split_once(':')
+                {
+                    while let Some(rest) = text[start + length..].strip_prefix(',') {
+                        let end = rest.find(|ch| !token(ch)).unwrap_or(rest.len());
+                        let range = rest[..end].trim_end_matches(['.', ':', '!']);
+                        if length + 1 + range.len() > 256 {
+                            break;
+                        }
+                        let Some(next) = self.file_url(file, range) else {
+                            break;
+                        };
+                        lines.push((length + 1, next.into()));
+                        length += 1 + range.len();
+                    }
+                }
                 return Some(Reference {
-                    range: start..start + word.len(),
+                    range: start..start + length,
                     url,
                     kind,
+                    lines,
                 });
             }
             start = end + ch.len_utf8();
@@ -186,7 +207,7 @@ impl Forge {
     }
 
     /// Resolve one complete reference without stripping punctuation.
-    pub(crate) fn destination(&self, word: &str) -> Option<(String, Kind)> {
+    fn destination(&self, word: &str) -> Option<(String, Kind)> {
         if !(3..=256).contains(&word.len()) {
             return None;
         }

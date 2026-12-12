@@ -55,7 +55,9 @@ choose a custom colour.
 - Message text is set in Lato 2 (SIL Open Font License 1.1), bundled in
   `crates/gui/assets/fonts`. Glyphs it lacks, such as emoji and some symbols,
   come from egui's fonts. Code, keys, and hashes stay in egui's monospaced
-  face.
+  face. Lato uses semibold for strong emphasis and bold for author
+  names, headings and table headers. Inline code has a lightly shaded
+  background. Common measurements such as `100 ms` wrap together in prose.
 - In the docked thread side pane, messages use all the space left after
   the avatar column, insets and any card padding. In the main timeline
   and floating thread window, text wraps at 90% of that space.

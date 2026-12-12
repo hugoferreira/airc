@@ -20,6 +20,10 @@ pub(crate) const MESSAGE_HOVER: Color = Color::from_rgb(26, 26, 30);
 pub(crate) const MESSAGE_TARGET: Color = Color::from_rgb(31, 31, 36);
 pub(crate) const BORDER: Color = Color::from_rgb(58, 58, 66);
 pub(crate) const TEXT: Color = Color::from_rgb(237, 237, 241);
+/// Running text in messages, a little dimmer than the author and headings.
+pub(crate) const PROSE: Color = Color::from_rgb(222, 222, 229);
+/// A faint wash that also shows on task cards and highlighted rows.
+pub(crate) const INLINE_CODE: Color = Color::from_rgba_premultiplied(12, 12, 12, 12);
 pub(crate) const MUTED: Color = Color::from_rgb(174, 174, 185);
 /// Text that stands in for content, such as the hint of an empty field.
 pub(crate) const PLACEHOLDER: Color = Color::from_rgb(122, 122, 134);

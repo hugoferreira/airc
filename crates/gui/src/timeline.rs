@@ -774,28 +774,22 @@ fn day_divider(
     response
 }
 
-/// The line above the first message not read yet: a wave with its label
-/// in a gap at the centre.
+/// A fine rule above the first unread message, with the label in the centre.
 fn new_divider(ui: &Ui, rect: Rect) {
     const LABEL: &str = "New";
-    const WAVELENGTH: f32 = 12.0;
-    const AMPLITUDE: f32 = 1.5;
-    const STEP: f32 = 1.5;
     let painter = ui.painter();
     let text = painter.layout_no_wrap(LABEL.to_owned(), FontId::proportional(12.5), theme::NEW);
     let text_rect = Align2::CENTER_CENTER.anchor_size(rect.center(), text.size());
     let line = rect.shrink2(vec2(crate::message::INSET, 0.0));
     let gap = text_rect.expand2(vec2(12.0, 0.0));
     for (start, end) in [(line.left(), gap.left()), (gap.right(), line.right())] {
-        let steps = ((end - start) / STEP).floor().max(0.0) as usize;
-        let points = (0..=steps)
-            .map(|step| {
-                let along = step as f32 * STEP;
-                let phase = along / WAVELENGTH * std::f32::consts::TAU;
-                egui::pos2(start + along, rect.center().y + AMPLITUDE * phase.sin())
-            })
-            .collect();
-        painter.add(egui::Shape::line(points, Stroke::new(1.0_f32, theme::NEW)));
+        if start < end {
+            painter.hline(
+                start..=end,
+                rect.center().y,
+                Stroke::new(1.0, theme::NEW.gamma_multiply(0.55)),
+            );
+        }
     }
     painter.galley(text_rect.min, text, theme::NEW);
     ui.interact(
