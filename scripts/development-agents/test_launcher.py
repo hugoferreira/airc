@@ -1,6 +1,8 @@
 """Local approval, recovery and lifecycle checks. No Docker or model login required."""
 
 import json
+import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -182,6 +184,71 @@ class LauncherTest(unittest.TestCase):
         self.state.update(fixture=False, branch="master")
         with self.assertRaisesRegex(RuntimeError, "branch"):
             deploy.push(self.state, head, b"bundle")
+
+    def test_push_approval_is_limited_to_one_coding_session(self):
+        self.state.update(fixture=False, sandbox="workspace-write")
+        with patch("deploy.check_access"), patch("launch.checkpoint", return_value="dirty"):
+            for mode, target in (
+                ("master", "master"),
+                ("branch", self.state["branch"]),
+                (None, None),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Checkout changed"):
+                    launch.supervise(self.root, self.state, push=mode)
+                self.assertEqual(self.state["push_target"], target)
+                self.assertEqual(self.state["push_approved"], target is not None)
+                if target:
+                    self.assertIn(f"publish to {target}", launch.instructions(self.state))
+        for sandbox, fixture in (("read-only", False), ("workspace-write", True)):
+            self.state.update(sandbox=sandbox, fixture=fixture)
+            with self.assertRaisesRegex(RuntimeError, "live coding"):
+                launch.supervise(self.root, self.state, push="master")
+
+    def test_master_requires_explicit_destination(self):
+        head = "b" * 40
+        self.state.update(sandbox="workspace-write", fixture=False, push_target="master")
+        with self.assertRaisesRegex(RuntimeError, "approval"):
+            deploy.push(self.state, head, b"bundle")
+        self.state.update(push_approved=True, push_target="other")
+        with self.assertRaisesRegex(RuntimeError, "destination"):
+            deploy.push(self.state, head, b"bundle")
+
+    def test_publication_fast_forwards_master_once_and_preserves_competing_work(self):
+        remote = self.root / "remote.git"
+        runtime.run("git", "init", "-q", "--bare", "-b", "master", remote)
+        git = ["git", "-C", remote, "-c", "user.name=Test", "-c", "user.email=test@example.org"]
+        tree = runtime.run(*git, "mktree", data=b"")
+        base = runtime.run(*git, "commit-tree", tree, "-m", "Base")
+        runtime.run(*git, "update-ref", "refs/heads/master", base)
+        self.state.update(base=base, sandbox="workspace-write", fixture=False, push_approved=True)
+
+        def local_delivery(*args, command, data, **kwargs):
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TMPDIR=tmp):
+                return runtime.run(*command, data=data)
+
+        def publish(message, destination="master", dry_run=False):
+            head = runtime.run(*git, "commit-tree", tree, "-p", base, "-m", message)
+            runtime.run(*git, "update-ref", "refs/heads/topic", head)
+            bundle = subprocess.check_output([*git, "bundle", "create", "-", f"{base}..topic"])
+            self.state["push_target"] = destination
+            return deploy.push(self.state, head, bundle, dry_run=dry_run)
+
+        with (
+            patch.object(deploy, "REMOTE", remote.as_uri()),
+            patch("deploy.transport", return_value=[]),
+            patch("deploy.container", side_effect=local_delivery),
+        ):
+            publish("Preview", dry_run=True)
+            self.assertEqual(runtime.run(*git, "rev-parse", "master"), base)
+            first = publish("First")
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                publish("Concurrent")
+            branch = self.state["branch"]
+            second = publish("Second", branch)
+            with self.assertRaises(RuntimeError):
+                publish("Duplicate", branch)
+            self.assertEqual(runtime.run(*git, "rev-parse", "master"), first)
+            self.assertEqual(runtime.run(*git, "rev-parse", branch), second)
 
     def test_dirty_checkout_is_never_published(self):
         with (

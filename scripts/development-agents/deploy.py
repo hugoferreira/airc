@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from runtime import container, locked, require, run, worker
+from runtime import coding, container, locked, require, run, worker
 
 PROJECT = "hugoferreira/airc"
 REMOTE = f"git@github.com:{PROJECT}.git"
@@ -149,7 +149,7 @@ def publication(state):
 
 
 def push(state, head, data, *, dry_run=False):
-    """Import a bundle into a fresh bare repository and create only the assigned branch."""
+    """Publish the bundle to the approved destination from a fresh bare repository."""
     require(
         state["branch"] == "codex/airc-" + state["uid"][:12]
         and re.fullmatch("codex/airc-[0-9a-f]{12}", state["branch"]),
@@ -157,10 +157,12 @@ def push(state, head, data, *, dry_run=False):
     )
     require(re.fullmatch("[0-9a-f]{40}", head) and head != state["base"], "Bad commit")
     require(
-        dry_run or (state.get("push_approved") and not state["fixture"]),
+        dry_run or (state.get("push_approved") and coding(state) and not state["fixture"]),
         "No branch publication approval",
     )
-    return container(
+    target = state.get("push_target", state["branch"])
+    require(target in (state["branch"], "master"), "Unexpected push destination")
+    result = container(
         state,
         "git",
         "development",
@@ -173,17 +175,26 @@ def push(state, head, data, *, dry_run=False):
             "sh",
             "-ec",
             """
-        cat >/tmp/topic.bundle
-        git init -q --bare /tmp/delivery
-        cd /tmp/delivery
+        cd "${TMPDIR:-/tmp}"
+        cat >topic.bundle
+        git init -q --bare delivery
+        cd delivery
         git fetch -q --depth=1 --no-tags "$1" "$2"
         test "$(git rev-parse FETCH_HEAD)" = "$2"
-        git bundle unbundle /tmp/topic.bundle >/dev/null
+        git bundle unbundle ../topic.bundle >/dev/null
         git merge-base --is-ancestor "$2" "$3"
         test "$(git rev-parse "$3^{commit}")" = "$3"
         ref="refs/heads/$4"
-        test -z "$(git ls-remote --refs "$1" "$ref")"
-        git push -q ${5:+"$5"} --force-with-lease="$ref:" "$1" "$3:$ref"
+        if test "$4" = master; then
+            if test "$(git ls-remote --refs "$1" "$ref" | cut -f1)" != "$2"; then
+                printf 'stale'
+                exit 0
+            fi
+            git push -q ${5:+"$5"} "$1" "$3:$ref"
+        else
+            test -z "$(git ls-remote --refs "$1" "$ref")"
+            git push -q ${5:+"$5"} --force-with-lease="$ref:" "$1" "$3:$ref"
+        fi
         if test -z "$5"; then
             test "$(git ls-remote --refs "$1" "$ref" | cut -f1)" = "$3"
         fi
@@ -193,7 +204,12 @@ def push(state, head, data, *, dry_run=False):
             REMOTE,
             state["base"],
             head,
-            state["branch"],
+            target,
             "--dry-run" if dry_run else "",
         ],
     )
+    require(
+        result != "stale", "Remote master differs from the assignment base. Review local commits."
+    )
+    require(result == head, "Unexpected publication result")
+    return result

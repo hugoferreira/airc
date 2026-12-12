@@ -39,12 +39,18 @@ provisions the identity and checkout, prompts for device sign-in, supervises
 one turn and stops the containers. If sign-in fails, use `resume`, `login`
 and `run` for the paused assignment.
 
-**Add `--push-branch` only when authorising the GitHub push.** This allows
-the launcher to publish commits on a new `codex/airc-…` branch after a
-successful host exit. Review the scope first. Host exit alone gives no
-assurance that tests passed. Without this flag commits stay in the workspace
-volume. Use `airc-dev status NAME` for the branch, published revision and
-delivery state.
+**Use `--push-master` to authorise a direct push for one coding session.**
+Both `develop` and `run` accept this option. The launcher checks that
+GitHub's `master` still matches the assignment base and uses an ordinary
+fast-forward push. If another writer has advanced `master`, the commits
+stay in the workspace volume for review. Start the next assignment from
+the updated revision.
+
+Use `--push-branch` to publish on a new `codex/airc-…` branch instead.
+Omit both options to keep commits local. Publication requires a clean
+checkout and successful host exit. The launcher does not verify test
+results. Use `airc-dev status NAME` for the local branch, push target,
+published revision and delivery state.
 
 ## Rehearse without model access
 
@@ -158,9 +164,10 @@ to the repository. The launcher separately fixes the destination branch.
 Only temporary Git containers mount the dedicated private key, read-only.
 They verify [GitHub's published SSH host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
 The publisher imports a bundle of at most 64 MiB into a fresh bare
-repository, checks ancestry, requires a previously absent branch and
-verifies the remote commit. It never mounts the agent checkout. If
-delivery remains `pending`, check the remote branch before any retry.
+repository, checks ancestry, and verifies the remote commit. The assigned
+branch must be absent for `--push-branch`. The publisher never mounts the
+agent checkout. If delivery remains `pending`, check the remote branch
+before any retry.
 
 `airc-dev key` creates or displays the public key and fingerprint.
 The unencrypted key pair lives in `~/.local/state/airc-development/.deploy/`

@@ -174,7 +174,7 @@ def instructions(s):
             "Read only. No commits or pushes."
         )
     publication = (
-        "After a successful session the launcher will try to publish the clean branch. "
+        f"After a successful session the launcher will try to publish to {s['push_target']}. "
         "Report the local commit, not a successful push."
         if s.get("push_approved")
         else "No remote push is authorised."
@@ -198,16 +198,18 @@ def publish(directory, s):
     save(directory, s)
     deploy.push(s, head, data)
     s["delivery"] = "verified"
-    print(f"Published https://github.com/{deploy.PROJECT}/commit/{head} on {s['branch']}")
+    print(f"Published https://github.com/{deploy.PROJECT}/commit/{head} on {s['push_target']}")
 
 
-def supervise(directory, s, *, push_branch=False):
+def supervise(directory, s, *, push=None):
     require(s["phase"] == "prepared" and not s["used"], "No unused approval")
     require(not (directory / "cancel").exists(), "Cancellation pending")
-    if push_branch:
+    require(push in (None, "branch", "master"), "Unknown push destination")
+    if push:
         require(coding(s) and not s["fixture"], "Publication needs a live coding assignment")
         deploy.check_access(s)
-    s["push_approved"] = push_branch
+    s["push_approved"] = push is not None
+    s["push_target"] = s["branch"] if push == "branch" else push
     require(
         s["destinations"] == PROVIDERS[s["host"]] and s["scope"] == SCOPE,
         "Review changed scope before continuing",
@@ -264,7 +266,7 @@ Work within {seconds} seconds. Stop at the checkpoint in this operator handover.
             finally:
                 if job.poll() is None:
                     job.terminate()
-        if push_branch:
+        if push:
             publish(directory, s)
     finally:
         if s["phase"] == "running":
@@ -380,10 +382,20 @@ def main():
                 help="Previous writer is paused and the handover is approved",
             )
         if action in ("run", "develop"):
-            p.add_argument(
+            publication = p.add_mutually_exclusive_group()
+            publication.add_argument(
                 "--push-branch",
-                action="store_true",
+                dest="push",
+                action="store_const",
+                const="branch",
                 help="Publish clean commits on the new assignment branch after success",
+            )
+            publication.add_argument(
+                "--push-master",
+                dest="push",
+                action="store_const",
+                const="master",
+                help="Fast-forward master after success if it still matches the assignment base",
             )
             p.add_argument(
                 "--approve",
@@ -418,6 +430,7 @@ def main():
                         "sandbox",
                         "key_fingerprint",
                         "push_approved",
+                        "push_target",
                         "delivery",
                         "commit",
                     )
@@ -437,7 +450,7 @@ def main():
             s = load(directory)
             try:
                 require(login(s) == 0, "Login failed")
-                return supervise(directory, s, push_branch=args.push_branch)
+                return supervise(directory, s, push=args.push)
             finally:
                 if not s["used"]:
                     s["phase"] = "paused"
@@ -481,7 +494,7 @@ def main():
                 return login(s)
             elif args.action == "run":
                 require(args.approve == s["host"], "Wrong provider")
-                supervise(directory, s, push_branch=args.push_branch)
+                supervise(directory, s, push=args.push)
 
 
 if __name__ == "__main__":

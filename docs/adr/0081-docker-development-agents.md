@@ -4,9 +4,9 @@
 
 Proposed on 2026-12-12. The [Docker launcher](../../scripts/development-agents/README.md)
 implements supervised assignments and temporary reviews. A delegated Codex
-session reported to the native owner. An offline workspace built AiRC
-through MCP. A live coding session using that tool, a real branch push,
-a Claude Code review and unattended delivery still need verification.
+session reported to the native owner. A live Codex session built AiRC
+through MCP and the publisher pushed its commits to a new GitHub branch.
+A Claude Code review and unattended delivery still need verification.
 
 ## Context
 
@@ -96,10 +96,13 @@ Use a dedicated SSH deploy key for the approved repository. Only
 short-lived Git containers mount that file. Pin GitHub's SSH host key,
 check the repository identity and record the deploy key fingerprint.
 The [launcher](../../scripts/development-agents/README.md#docker-workspace-and-git)
-requires explicit publication approval. The publisher imports committed
-changes into a fresh bare repository and creates only the assigned branch.
-Record the intended commit before the push and verify the remote branch
-afterwards. Review an uncertain outcome before taking further action.
+requires explicit publication approval for each coding session. The
+publisher imports committed changes into a fresh bare repository.
+The owner may authorise creation of the assigned branch or a direct
+fast-forward of `master` from the approved base. If `master` has moved,
+keep the local commits for review. Record the destination and intended
+commit before the push and verify the remote branch afterwards. Review
+an uncertain outcome before taking further action.
 
 Allow the daemon the peer and relay connectivity selected by the operator.
 Limit development traffic to approved model, source and dependency services.
@@ -213,14 +216,21 @@ review retention before explicitly removing volumes. Follow the daemon's
   used the repository deploy key. No remote branch was created. A separate
   disposable owner confirmed both MCP connections and identity continuity
   across a container restart.
+- A supervised Codex developer published [signed deletion claims](https://github.com/hugoferreira/airc/commit/f40c88b231c60674b07eb6e73d01bc3707d0f50f)
+  on an assignment branch. A separate coding session added
+  [layout coverage](https://github.com/hugoferreira/airc/commit/9a520f2b772ca5fed269137913daf38e3e35a895).
+  A read-only reviewer reported both the branch and the
+  [integrated revision](https://github.com/hugoferreira/airc/commit/05dabbcefc7df0a12b36e295e79e11a26a3ff735)
+  in AiRC. The review was static.
 
 ### Remaining checks
 
 - Verify a supervised coding task with a working project shell, a
   reviewable patch and an unchanged host checkout. Confirm the acting
   identity and the exact revision read by the local source tool.
-- With separate Git authorisation, verify a branch push to the approved
-  [forge](../forge.md#channel-forge) and a commit link in the report.
+- Verify direct publication from a supervised coding session with
+  `--push-master` and a clickable [forge](../forge.md#channel-forge)
+  link in the report.
 - Add a second pair using Claude Code. Review an exact change in separate
   checkouts. Run [workspace checks](../../AGENTS.md#commands) in Linux
   and list platform-specific checks separately. Verify that each process
