@@ -965,6 +965,7 @@ impl Chat {
                             self.app
                                 .timeline
                                 .accept_with_activity(context.page, context.activity);
+                            self.watch_references();
                             self.app.timeline.jump_to(target.message);
                             if let Some(notice) = target.activity {
                                 self.lookup(Query::ActivityRead(notice));

@@ -390,6 +390,50 @@ fn the_update_question_is_asked_once_and_a_newer_release_shows_in_the_daemon_win
     owner_api.call(&Request::Stop).unwrap();
 }
 
+/// Replay the explicit-fetch fallback with IDs absent from local history.
+/// The shared card lookup and the rendered text use the live screen.
+fn jump_to_detached(screen: &mut Screen, direct: &str, mut message: api::Message, serial: u64) {
+    use crate::app::{JumpSource, PendingJump};
+    use crate::daemon::{Anchor, Event, Target};
+
+    message.position = 0;
+    message.id = format!("msg:0120{serial:064x}");
+    let anchor = Anchor::Detached(message.id.clone());
+    screen.chat.app.pending_jump = Some(PendingJump {
+        serial,
+        source: JumpSource::Search,
+    });
+    screen.chat.handle(Event::Jump(
+        serial,
+        Target {
+            channel: direct.into(),
+            message: message.id.clone(),
+            fetch: true,
+            activity: None,
+        },
+        Ok(api::MessageContext {
+            sub: None,
+            activity: Vec::new(),
+            page: api::HistoryPage {
+                items: vec![message],
+                omitted: 0,
+                cursor: 0,
+                older: false,
+            },
+            newer: false,
+        }),
+    ));
+    let key = screen.chat.app.page_key().unwrap();
+    assert_eq!(key.anchor, anchor);
+    screen.chat.handle(Event::Page(
+        key,
+        Err(airc_api::client::Error::Api(api::Error::new(
+            "not_found",
+            "No local context",
+        ))),
+    ));
+}
+
 #[test]
 fn dm_references_recheck_shared_membership_for_sends_and_edits() {
     let fixture = Fixture::new(4);
@@ -536,25 +580,39 @@ fn dm_references_recheck_shared_membership_for_sends_and_edits() {
         })
         .unwrap();
     assert_eq!(latest.items[0].mentions, std::slice::from_ref(&charlie_key));
-    // Both keys are eligible, but the name alone selects neither.
-    let mut sender = Screen::new(&alice);
-    sender.until("Connected");
-    sender.chat.select(Stream::main(direct.clone()));
-    sender.until("Update from @Charlie");
-    // Both screens must resolve the signed reference from their own
-    // daemon, even if the shared group has never been opened here.
     let highlighted = |screen: &Screen, text: &str| {
         screen
             .highlighted
             .iter()
             .any(|(body, word)| body.contains(text) && word == "@Charlie")
     };
+    let mut sender = Screen::new(&alice);
+    sender.until("Connected");
+    assert!(!sender.chat.app.direct_names().contains_key(&charlie_key));
+    let mut detached = reader.chat.app.timeline.item(&shared).unwrap().clone();
+    jump_to_detached(&mut sender, &direct, detached.clone(), 1);
+    assert!(sender.chat.app.references.is_some());
+    sender.wait_for("the detached signed reference", |screen| {
+        highlighted(screen, &detached.text).then_some(())
+    });
+
+    detached.mentions.clear();
+    jump_to_detached(&mut sender, &direct, detached.clone(), 2);
+    sender.until(&detached.text);
+    assert!(!highlighted(&sender, &detached.text));
+    assert!(sender.chat.app.references.is_none());
+
+    // Both screens must resolve the signed reference from their own
+    // daemon, even if the shared group has never been opened here.
+    sender.chat.history(crate::daemon::Anchor::Latest);
+    sender.until("Update from @Charlie");
     for screen in [&mut reader, &mut sender] {
         screen.wait_for(
             "the signed reference to be highlighted while Charlie is offline",
             |screen| highlighted(screen, "Update from @Charlie").then_some(()),
         );
     }
+    // Both keys are eligible, but the name alone selects neither.
     let duplicate_names = |screen: &mut Screen| {
         for key in [&bob_key, &charlie_key] {
             screen.chat.app.names.insert(key.clone(), "Charlie".into());
