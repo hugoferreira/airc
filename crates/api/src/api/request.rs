@@ -37,6 +37,40 @@ impl std::fmt::Debug for Call {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
+    /// Register a browser verification key for a held helper.
+    WebIssue {
+        /// Exact helper.
+        identity: String,
+        /// Approved HTTPS origin.
+        origin: String,
+        /// Login verification key.
+        public_key: String,
+        /// Optional shorter lifetime.
+        ttl_ms: Option<u64>,
+        /// Replace this login of the same helper atomically.
+        replace: Option<String>,
+    },
+    /// Invalidate a browser login.
+    WebRevoke {
+        /// Login identifier.
+        id: String,
+    },
+    /// Offer anonymous reader admission for one group.
+    WebOffer {
+        /// Group channel.
+        channel: String,
+        /// Approved HTTPS origin.
+        origin: String,
+        /// Maximum duration of each admission.
+        ttl_ms: u64,
+    },
+    /// Withdraw anonymous reader admission and invalidate its guests.
+    WebWithdraw {
+        /// Group channel.
+        channel: String,
+    },
+    /// List browser registrations and offers without verification keys.
+    WebList,
     /// Reports [`Status`].
     Status,
     /// Waits until what clients read changes: entries stored, or local

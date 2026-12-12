@@ -499,3 +499,69 @@ fn a_silent_connection_and_extra_bound_connections_take_no_place() {
     drop(relays);
     parent.stop();
 }
+
+#[test]
+fn browser_registration_is_private_durable_and_scoped_to_a_helper() {
+    let mut parent = Party::new("browser");
+    parent.start();
+    let group = create_channel(&parent, "browser");
+    let helper = text(&parent.json(&["sub", "create", &group]), "identity");
+    let origin = "https://chat.example";
+    assert_eq!(
+        parent.plain(&["--plain", "web", "list"], None),
+        (String::new(), String::new(), 0)
+    );
+    assert_eq!(
+        parent.error(&["web", "issue", &helper, "--origin", "http://chat.example"]),
+        ("web_refused".into(), 1)
+    );
+    assert_eq!(
+        parent.error(&["--as", &helper, "web", "list"]),
+        ("sub_identity".into(), 1)
+    );
+    let first = parent.json(&["web", "issue", &helper, "--origin", origin]);
+    let id = text(&first, "id");
+    let token = text(&first, "token");
+    assert_eq!(
+        airc_api::text::hex(&airc_web::Token::parse(&token).unwrap().id),
+        id
+    );
+    let second = parent.json(&[
+        "web",
+        "issue",
+        &helper,
+        "--origin",
+        origin,
+        "--replace",
+        &id,
+    ]);
+    let replacement = text(&second, "id");
+    assert_ne!(replacement, id);
+    parent.stop();
+    assert!(!parent.daemon_log().contains(&token));
+    parent.start();
+    let list = parent.json(&["web", "list"]);
+    assert_eq!(
+        list["entries"],
+        json!([{"kind":"login","id":replacement,"channel":group,"origin":origin}])
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            parent.plain(&["web", "revoke", &replacement], None),
+            ("Login revoked\n".into(), String::new(), 0)
+        );
+    }
+    assert_eq!(parent.json(&["sub", "list"])["subs"][0]["identity"], helper);
+    parent.json(&[
+        "web",
+        "offer",
+        &group,
+        "--origin",
+        origin,
+        "--allow-anonymous",
+    ]);
+    parent.json(&["web", "issue", &helper, "--origin", origin]);
+    parent.stop();
+    parent.start_with(&["--restored"]);
+    assert_eq!(parent.json(&["web", "list"])["entries"], json!([]));
+}

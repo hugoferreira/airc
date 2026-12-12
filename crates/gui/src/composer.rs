@@ -291,20 +291,7 @@ pub(crate) fn show(
             }
             let command_sends = crate::preferences::Preferences::get(ui.ctx()).send
                 == crate::preferences::SendKey::CommandEnter;
-            let enter = enabled
-                && ui.memory(|m| m.has_focus(input_id))
-                && ui.input_mut(|i| {
-                    let mut send = false;
-                    i.events.retain(|event| {
-                        let submit = matches!(event, egui::Event::Key {
-                                key: Key::Enter, pressed: true, modifiers, ..
-                            } if (!command_sends && modifiers.matches_exact(Modifiers::NONE))
-                                || modifiers.matches_exact(Modifiers::COMMAND));
-                        send |= submit;
-                        !submit
-                    });
-                    send
-                });
+            let enter = airc_conversation::submit(ui, input_id, enabled, command_sends);
             let response = egui::ScrollArea::vertical()
                 .id_salt("composer-scroll")
                 .max_height(144.0)

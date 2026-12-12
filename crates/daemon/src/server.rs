@@ -61,6 +61,7 @@ mod subchannels;
 mod subs;
 mod tasks;
 mod waiting;
+mod web;
 
 pub(crate) fn stopped_invitation_reclamation_pending(
     paths: &Paths,
@@ -211,9 +212,12 @@ struct Core {
     profile: Profile,
     /// The profile name as last signed for tokens.
     token_name: Option<airc_proto::SignedName>,
+    // Private transactions can drain the node before the next notification pass.
+    owner_changes: inbox::OwnerChanges,
     journal: Journal,
     lifecycle_uploads: lifecycle::Uploads,
     join_observations: join::State,
+    web: web::State,
     compact: compact::State,
     contact_references: compact::ContactReferences,
     invitation_approvals: approval::Invitations,
@@ -239,6 +243,12 @@ struct Core {
 }
 
 impl Core {
+    fn take_stored(&mut self) -> Vec<airc_node::Stored> {
+        let stored = self.node.take_stored();
+        self.owner_changes.record(&stored);
+        stored
+    }
+
     /// Removes journaled join progress and retries file cleanup after deletion.
     /// Journal errors stop the daemon. File errors leave reclamation pending.
     fn reclaim_history(&mut self, paths: &Paths) -> Result<bool, state::Error> {
@@ -668,7 +678,7 @@ impl Shared {
     fn flush(self: &Arc<Self>) -> bool {
         let outbox = {
             let mut core = self.core();
-            let stored = core.node.take_stored();
+            let stored = core.take_stored();
             if core.journal_failed {
                 // Nothing leaves a node that cannot record what it wrote.
                 core.node.take_outbound();
@@ -682,6 +692,9 @@ impl Shared {
                 self.fail_journal(&mut core);
                 return false;
             }
+            if self.sweep_web(&mut core).is_err() {
+                return false;
+            }
             if self.reclaim_compact(&mut core).is_err() {
                 return false;
             }
@@ -692,14 +705,7 @@ impl Shared {
             if !stored.is_empty() || !invalidated.is_empty() {
                 self.touch();
             }
-            self.invalidate_inboxes(
-                &core,
-                &stored,
-                &streams,
-                &invalidated,
-                &addresses,
-                sub_addresses,
-            );
+            self.invalidate_inboxes(&mut core, &streams, &invalidated, &addresses, sub_addresses);
             // Only what the journal now holds is recorded outside it.
             self.record_signing(&mut core);
             if !streams.is_empty() {
@@ -830,6 +836,15 @@ pub enum Ended {
 /// waits as `stop` does. With [`Options::advertise_name`] it sends the
 /// name advertisement frame of ADR 0036 to each connected endpoint.
 pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error> {
+    run_with_browser(options, None, ready).await
+}
+
+/// Runs with an optional loopback WebSocket port and exact HTTPS origin.
+pub async fn run_with_browser(
+    options: Options,
+    browser: Option<(u16, String)>,
+    ready: impl FnOnce(),
+) -> Result<Ended, Error> {
     let program = options.program_check;
     let advertise_name = options.advertise_name;
     let paths = options.paths;
@@ -928,6 +943,7 @@ pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error>
     let _registration = crate::discovery::register(&shared.paths, &text::identity(&shared.me))
         .inspect_err(|error| tracing::debug!(%error, "local daemon registration unavailable"))
         .ok();
+    let browser = web::start(browser, &shared).await.map_err(Error::Socket)?;
     ready();
 
     let mut timer = tokio::time::interval(TICK);
@@ -1009,6 +1025,10 @@ pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error>
         if shared.flush() && sweep_helpers {
             shared.forget_removed_subs(&mut shared.core(), |_| true);
         }
+    }
+    if let Some(task) = browser {
+        task.abort();
+        let _ = task.await;
     }
     if let Some(follower) = follower {
         follower.abort();

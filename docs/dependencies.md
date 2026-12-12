@@ -8,8 +8,16 @@ Rule: code that implements a published standard, a platform convention, or a com
 
 ### Runtime
 
+The browser protocol crate `airc-web` uses the existing `base64`, `zeroize`,
+`serde` and `serde_json` libraries. On browser WASM, `airc-crypto` enables
+`getrandom/wasm_js` for browser entropy.
+
 | Library | Used in | For | Replaced |
 |---|---|---|---|
+| `tokio-tungstenite` 0.30, `futures-util` 0.3, `tungstenite` 0.30 (tests) | `airc-daemon`, `airc-cli` tests | WebSocket upgrades, bounded frames and loopback clients | New browser transport |
+| `eframe` and `egui` 0.38 | `airc-browser`, `airc-conversation` | WebGL rendering, shared message layout and editor commands | New browser client |
+| `wasm-bindgen`, `wasm-bindgen-futures` and `web-sys` | `airc-browser` | Browser events, canvas, origin and WebSocket | New browser client |
+| `playwright-core` | `web/smoke.cjs` only | Test the release bundle in Chromium | New browser rehearsal |
 | `egui` and `eframe` 0.38 (wgpu on macOS, Glow elsewhere; AccessKit; the system clipboard through `arboard`; links through `webbrowser`) | `airc-gui` | Layout, drawing, input, the clipboard, opening a clicked link in the browser, and the native window | New client |
 | `wgpu` 30 (Metal and WGSL only) | `airc-gui` on macOS | Present frames through Metal: three window buffers in place of five | OpenGL presentation on macOS, which kept 70 MB of window buffers |
 | `logicraft-ui` (git, `hugoferreira/logicraft` at `7a8e842`, `neutral-palette`; MIT AND GPL-2.0-or-later) | `airc-gui` | Property rows, text fields, and menus of forms, and the accent (`set_accent`) and one-line text layout that AiRC's own segmented choices (`widgets::segments`, taken from it) read | Radio buttons, a checkbox, and a hand-drawn tab row |
@@ -18,7 +26,7 @@ Rule: code that implements a published standard, a platform convention, or a com
 | `image` 0.25 | `airc-gui` | Decode bounded, signed image attachments off the UI thread | Nothing; new inline previews |
 | `pulldown-cmark` 0.13 | `airc-gui` | Parse CommonMark and Markdown extensions for the chat UI | Hand-written Markdown parser |
 | `syntect` 5.3 (MIT, bundled grammars and pure-Rust regex) | `airc-gui` | Colour fenced code on a background worker | Monochrome code fences |
-| `url` 2.5 | `airc-gui`, `airc-state` | Validate and construct desktop forge links; check relay URLs in `daemon.yaml`, `--relay`, and the desktop's network settings | String-built destinations |
+| `url` 2.5 | `airc-gui`, `airc-state`, `airc-daemon` | Check canonical browser origins. Validate and construct desktop forge links; check relay URLs in `daemon.yaml`, `--relay`, and the desktop's network settings | String-built destinations |
 | `linkify` 0.12 | `airc-gui` | Find bare `http` and `https` addresses in message text | Hand-written address scanner |
 | `emojis` 0.9 ((MIT or Apache-2.0) and Unicode-3.0; Unicode 18.0 data) | `airc-gui` | Emoji picker catalog, groups, order, and name lookup. The picker offers emoji up to Unicode 17.0 | Bundled Unicode 17.0 `catalog.txt` and its licence |
 | `roaring` 0.12 | `airc-node` | Ancestor sets of ACL operations by local index, rebuilt on load | `BTreeMap<MsgId, BTreeSet<MsgId>>` stored in the checkpoint |

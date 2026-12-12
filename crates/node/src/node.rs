@@ -861,6 +861,25 @@ impl Node {
         Ok(members)
     }
 
+    /// Effective role of one current group member, including archive limits.
+    /// Session checks need no copy of the other members or their delegations.
+    pub fn member_role(
+        &mut self,
+        channel: &ChannelId,
+        identity: &PublicKey,
+    ) -> Option<airc_proto::Role> {
+        let replica = self.channels.get_mut(channel)?;
+        if channel.is_direct() || !replica.permits_archive_member(identity) {
+            return None;
+        }
+        let current = replica.lifecycle_routing().members.get(identity)?.role;
+        Some(
+            replica
+                .archive_member(identity)
+                .map_or(current, |archived| current.min(archived.role)),
+        )
+    }
+
     /// Whether this replica currently admits `identity` in `channel`.
     pub fn has_member(&mut self, channel: &ChannelId, identity: &PublicKey) -> bool {
         self.channels.get_mut(channel).is_some_and(|replica| {

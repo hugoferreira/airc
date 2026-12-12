@@ -145,6 +145,12 @@ pub(crate) struct DaemonRunArgs {
     /// an address.
     #[arg(long)]
     pub(crate) advertise_name: bool,
+    /// Loopback WebSocket port behind a trusted HTTPS reverse proxy.
+    #[arg(long, requires="web_origin",value_parser=clap::value_parser!(u16).range(1..))]
+    pub(crate) web_port: Option<u16>,
+    /// Exact HTTPS origin serving the WASM client.
+    #[arg(long, requires = "web_port")]
+    pub(crate) web_origin: Option<String>,
     /// Start from restored state and invalidate outstanding compact capabilities.
     #[arg(long)]
     pub(crate) restored: bool,
@@ -277,6 +283,8 @@ impl DaemonRunArgs {
             loopback: _,
             require_peer_auth: _,
             advertise_name,
+            web_port: _,
+            web_origin: _,
             restored: _,
         } = self;
         settings.advertise_name |= advertise_name;

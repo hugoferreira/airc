@@ -299,6 +299,7 @@ fn run_daemon(
     let loopback = args.loopback;
     let require_hybrid = args.transport.require_hybrid;
     let require_peer_auth = args.require_peer_auth;
+    let web = args.web_port.zip(args.web_origin.clone());
     let restored = args.restored;
     let settings::Daemon {
         version: _,
@@ -330,7 +331,7 @@ fn run_daemon(
         .map_err(|e| failure("daemon_failed", e.to_string()))?;
     let dir = paths.dir.display().to_string();
     let ended = runtime
-        .block_on(airc_daemon::run(options, || {
+        .block_on(airc_daemon::run_with_browser(options, web, || {
             eprintln!("airc: daemon running for {dir}");
         }))
         .map_err(|e| failure(e.code(), e.to_string()))?;
