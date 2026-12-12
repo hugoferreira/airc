@@ -24,7 +24,8 @@ fn state(ctx: &Context) -> Id {
 #[cfg(test)]
 pub(crate) fn popup_rect(ctx: &Context) -> Option<egui::Rect> {
     let id = state(ctx);
-    ctx.data(|d| d.get_temp::<Hover>(id))?
+    ctx.data(|d| d.get_temp::<Hover>(id))
+        .filter(|h| h.open && h.last == ctx.cumulative_pass_nr())?
         .card
         .map(|(_, rect)| rect)
 }

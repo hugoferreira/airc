@@ -114,9 +114,9 @@ fn snapshot() -> Snapshot {
 
 // Give each popup its own viewport. Focus opens the same popup as pointer dwell.
 fn capture(label: &str, show: impl Fn(&Response)) -> RgbaImage {
-    let bottom = Cell::new(0.);
+    let popup = Cell::new(None);
     let image = render(vec2(470., 620.), None, |ui| {
-        if bottom.get() == 0. {
+        if popup.get().is_none() {
             ui.ctx()
                 .request_discard("Measure the popup before laying out its scroll area");
         }
@@ -130,15 +130,32 @@ fn capture(label: &str, show: impl Fn(&Response)) -> RgbaImage {
             let response = ui.link(label);
             response.request_focus();
             show(&response);
-            if let Some(rect) = reference::popup_rect(ui.ctx()) {
-                bottom.set(rect.bottom());
-            }
+            popup.set(reference::popup_rect(ui.ctx()));
         });
     });
-    assert!(bottom.get() > 0., "Missing popup for {label}");
-    let height = ((bottom.get() + 22.) * PIXELS_PER_POINT).ceil() as u32;
+    let rect = popup
+        .get()
+        .filter(|rect| rect.is_positive())
+        .unwrap_or_else(|| panic!("Missing popup for {label}"));
+    let height = ((rect.bottom() + 22.) * PIXELS_PER_POINT).ceil() as u32;
     assert!(height <= image.height(), "Clipped popup for {label}");
     imageops::crop_imm(&image, 0, 0, image.width(), height).to_image()
+}
+
+#[test]
+#[should_panic(expected = "Missing popup for Temporary")]
+fn capture_rejects_a_popup_missing_from_the_final_frame() {
+    let measured = Cell::new(false);
+    capture("Temporary", |response| {
+        if response.ctx.cumulative_frame_nr() == 0 {
+            reference::hover(response, 180., |ui| {
+                ui.label("First frame only");
+            });
+            measured.set(reference::popup_rect(&response.ctx).is_some());
+        } else {
+            assert!(measured.get());
+        }
+    });
 }
 
 #[test]
