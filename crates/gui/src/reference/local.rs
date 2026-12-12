@@ -193,10 +193,22 @@ pub(crate) fn store(ctx: &Context, mut answers: Answers) {
     });
 }
 
+// MessageFetch returns a position-zero original without the stream's edits.
+// Retained context entries have a read position and the current projection.
+pub(crate) fn original_warning(message: &Message) -> Option<&'static str> {
+    (message.position == 0
+        && message.retraction.is_none()
+        && message.kind != MessageKind::Retracted)
+        .then_some("Original message may be outdated")
+}
+
 fn excerpt(ui: &mut Ui, message: &Message) {
     if message.retraction.is_some() || message.kind == MessageKind::Retracted {
         ui.label("Message retracted");
         return;
+    }
+    if let Some(warning) = original_warning(message) {
+        ui.label(theme::caption(warning));
     }
     let text = &message.text;
     let end = text.floor_char_boundary(640.min(text.len()));

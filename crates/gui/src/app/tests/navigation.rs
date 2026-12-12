@@ -447,8 +447,23 @@ fn loading_an_unsubscribed_mention_leaves_the_source_unread() {
         })
     };
     assert!(local().is_err());
+    owner
+        .call(&Request::MessageEdit {
+            channel: channel.clone(),
+            message: message.id.clone(),
+            text: "This build is obsolete".into(),
+            mentions: vec![reader.identity.clone()],
+            idem: None,
+        })
+        .unwrap();
     screen.click("Load message");
     screen.until("Please check this build");
+    assert!(
+        screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Original message may be outdated"))
+    );
     assert!(local().is_ok());
     assert_eq!(screen.chat.app.stream, Some(Stream::main(channel.clone())));
     let page: TimelinePage = guest

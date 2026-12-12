@@ -179,6 +179,10 @@ impl BodyLayout {
             && let Some(mention) = mention
         {
             body = mention.fallback().into();
+        } else if mention.is_some()
+            && let Some(warning) = crate::reference::local::original_warning(message)
+        {
+            body = format!("**{warning}**\n\n{body}").into();
         }
         if message.ignored {
             body = if body.is_empty() {
@@ -1136,7 +1140,8 @@ mod tests {
         })
         .unwrap();
         let source = "Merged hugoferreira/homebrew-tap#2, see 13f61e9 and `765d0114abcdef1234567890abcdef1234567890`. \
-            See `scripts/development-agents/deploy.py:185-201`.";
+            See `scripts/development-agents/deploy.py:185-201`. \
+            [Changes](https://github.com/hugoferreira/airc/commit/765d0114abcdef1234567890abcdef1234567890#diff-abc).";
         let origin = pos2(12.0, 12.0);
         let mut body = None;
         let mut draw = |events| {
@@ -1213,6 +1218,10 @@ mod tests {
                 "https://github.com/hugoferreira/airc/commit/765d0114abcdef1234567890abcdef1234567890",
             ),
             (
+                shown.find("Changes").unwrap(),
+                "https://github.com/hugoferreira/airc/commit/765d0114abcdef1234567890abcdef1234567890#diff-abc",
+            ),
+            (
                 shown.find("185-201").unwrap(),
                 "https://github.com/hugoferreira/airc/blob/HEAD/scripts/development-agents/deploy.py#L185-L201",
             ),
@@ -1245,7 +1254,7 @@ mod tests {
             draw(vec![event(false)]);
             draw(vec![])
         };
-        let (_, hash) = glyph_rect(&text.galley, shown.find("765d0114").unwrap()).unwrap();
+        let (_, hash) = glyph_rect(&text.galley, shown.find("Changes").unwrap()).unwrap();
         let menu = right_click(text.pos + hash.center().to_vec2());
         let copy = menu
             .shapes

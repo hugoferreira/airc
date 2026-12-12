@@ -92,7 +92,11 @@ impl Forge {
                     return None;
                 }
                 Item::File {
-                    revision: rev.into(),
+                    revision: if rev == "HEAD" {
+                        rev.into()
+                    } else {
+                        rev.to_ascii_lowercase()
+                    },
                     path: path.into(),
                     first,
                     last,
@@ -460,8 +464,7 @@ impl Target {
                 }
             },
             |ui| {
-                if let Item::Commit(_) = self.item
-                    && let Some((_, hash)) = url.rsplit_once('/')
+                if let Item::Commit(hash) = &self.item
                     && crate::icons::Icon::Copy
                         .menu_item(ui, "Copy commit hash")
                         .clicked()
@@ -572,6 +575,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |ui| {
             for route in [
                 "blob/HEAD/file.rs#L1",
+                &format!("blob/{}/file.rs#L1", SHA.to_ascii_uppercase()),
                 "commit/1a1e038",
                 "issues/12",
                 "pull/12",
