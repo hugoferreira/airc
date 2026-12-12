@@ -327,12 +327,19 @@ mod tests {
             let leading = typography.leading();
             assert!((height("one", 600.0) - leading).abs() <= 1.0);
             assert!((height("one two", 40.0) - 2.0 * leading).abs() <= 1.0);
-            for text in ["one  \ntwo", "- one\n  two", "> one\n> two"] {
+            for text in [
+                "one  \ntwo",
+                "- one\n  two",
+                "> one\n> two",
+                "[one\ntwo](https://example.com)",
+            ] {
                 assert!(
                     (height(text, 600.0) - 2.0 * leading).abs() <= 1.0,
                     "{text:?}"
                 );
             }
+            let heading = typography.heading(1, Color32::WHITE).line_height.unwrap();
+            assert!((height("one\ntwo\n===", 600.0) - 2.0 * heading).abs() <= 1.0);
             for text in ["one\ntwo", "one\n\ntwo"] {
                 let gap = height(text, 600.0) - 2.0 * leading;
                 assert!((gap - leading * 0.5).abs() <= 1.0, "{text:?} gap was {gap}");
