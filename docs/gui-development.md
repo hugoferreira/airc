@@ -6,7 +6,7 @@
 |---|---|
 | Check the appearance of a change | [Visual studies](#visual-studies), [window inspectors](#window-inspectors), [accent colour](#accent-colour), [glyphs](#glyphs) |
 | Trace a repaint or layout change | [Rendering](#rendering), [frame diagnostics](#frame-diagnostics), [daemon watches](#daemon-watches) |
-| Compare performance | [Timeline](#timeline-profile), [Metal pacing](#metal-pacing), [author changes](#native-scroll-profile-with-author-changes), [image previews](#image-preview-profile) |
+| Compare performance | [Pointer movement](#pointer-movement), [timeline](#timeline-profile), [Metal pacing](#metal-pacing), [author changes](#native-scroll-profile-with-author-changes), [image previews](#image-preview-profile) |
 | Build the app and disk image | [macOS packaging](#macos-application-and-disk-image), [release procedure](release.md) |
 
 ## Visual studies
@@ -450,6 +450,41 @@ polling.
 The measurements below describe the builds and workloads listed in each
 section. The timeline benchmark measures CPU work. The native probes
 measure application frame intervals. Neither measures GPU presentation.
+
+### Pointer movement
+
+Moving the pointer redraws the workspace. In a seven-second macOS sample
+of the original build, 1,806 of 3,855 main-thread samples included shape
+tessellation, 122 included tooltip code and 29 included hit testing.
+These are inclusive stack counts. The [control mesh cache](../crates/gui/src/icons/mesh.rs)
+reuses triangles across consecutive frames while the glyph, position,
+size, colours, display scale and edge feathering match. egui evicts an
+unused entry after a frame. Inline marks that scroll with text still draw
+their paths directly.
+
+Control and sidebar tooltips skip setup away from the pointer. Open
+tooltips still receive updates and buttons keep their accessible labels.
+The message toolbar first checks the bounds of the row and its strip,
+then checks which row owns the overlap.
+
+| Pointer path | Median frame before / after | p95 before / after | Instructions per frame before / after |
+|---|---:|---:|---:|
+| Timeline | 194 / 149 µs | 246 / 194 µs | 2.68 / 1.96 million |
+| Navigation rail | 182 / 143 µs | 227 / 182 µs | 2.51 / 1.90 million |
+| Channel list | 182 / 144 µs | 219 / 189 µs | 2.51 / 1.91 million |
+| Composer | 180 / 142 µs | 217 / 176 µs | 2.50 / 1.89 million |
+
+The release comparison used an Apple M1 Pro, macOS 27.2.1, Rust 1.100.1,
+default features and a headless egui window of 1,352 × 848 points at 2×.
+A temporary probe ran the GUI at `cae858ae` and with these changes,
+in before / after / after / before order. Both read a 46-entry conversation
+through a read-only relay to the running local daemon. Each process ran
+five sweeps per path, feeding pointer positions at a simulated 120 Hz.
+The table gives medians across ten sweeps per build. Frame times cover
+the UI pass and CPU tessellation for the last 400 of 500 frames per sweep.
+The process instruction counter covers all 500. Timeline sweep medians
+ranged from 192–209 µs before and 147–154 µs after. The probe excludes
+native event delivery, GPU rendering and presentation.
 
 ### Timeline profile
 

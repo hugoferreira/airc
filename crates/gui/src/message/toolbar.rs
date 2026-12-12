@@ -104,17 +104,21 @@ impl<'a> Toolbar<'a> {
             )
         };
         let strip = strip_at(rect.top());
-        let clip = ui.clip_rect();
-        let hover = (ui.rect_contains_pointer(rect.intersect(clip))
-            && !ui.rect_contains_pointer(strip_at(rect.bottom())))
-            || ui.rect_contains_pointer(strip.intersect(clip));
+        // egui clips the hit rect to this UI. Most rows miss both the
+        // message and its overhanging strip.
+        let hover = ui.rect_contains_pointer(rect.union(strip))
+            && (ui.rect_contains_pointer(strip)
+                || (ui.rect_contains_pointer(rect)
+                    && !ui.rect_contains_pointer(strip_at(rect.bottom()))));
         let keyboard = ui.memory(|memory| {
             commands
                 .buttons()
                 .any(|button| memory.has_focus(button.id(id)))
         });
-        let popup_open =
-            |button: Button<'_>| egui::Popup::is_id_open(ui.ctx(), button.id(id).with("popup"));
+        let any_open = egui::Popup::is_any_open(ui.ctx());
+        let popup_open = |button: Button<'_>| {
+            any_open && egui::Popup::is_id_open(ui.ctx(), button.id(id).with("popup"))
+        };
         let reaction_open = popup_open(Button::React);
         let reminder_open = popup_open(Button::Remind);
         let menu_open = popup_open(Button::More);
@@ -541,6 +545,43 @@ fn reminder_choices(now: Timestamp, zone: &TimeZone) -> Vec<(&'static str, u64)>
 mod tests {
     use super::*;
     use crate::message::Kind;
+
+    #[test]
+    fn only_the_row_owning_the_visible_part_of_the_strip_reveals_its_actions() {
+        let ctx = egui::Context::default();
+        let frame = |point| {
+            let mut shown = [false; 2];
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(point)],
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_clip_rect(Rect::from_min_max(pos2(80., 110.), pos2(500., 300.)));
+                    for (row, top) in [100., 160.].into_iter().enumerate() {
+                        let rect = Rect::from_min_size(pos2(100., top), vec2(350., 60.));
+                        shown[row] = Toolbar::new(
+                            ui,
+                            Id::unique(row),
+                            rect,
+                            Permissions::writer(),
+                            true,
+                            &[],
+                        )
+                        .revealed();
+                    }
+                },
+            );
+            output.textures_delta.clear();
+            shown
+        };
+        frame(pos2(0., 0.));
+        assert_eq!(frame(pos2(400., 105.)), [false, false]);
+        assert_eq!(frame(pos2(120., 155.)), [true, false]);
+        assert_eq!(frame(pos2(400., 155.)), [false, true]);
+        assert_eq!(frame(pos2(400., 175.)), [false, true]);
+        assert_eq!(frame(pos2(460., 175.)), [false, false]);
+    }
 
     #[test]
     fn buttons_follow_the_message_kind_and_reader_permissions() {
