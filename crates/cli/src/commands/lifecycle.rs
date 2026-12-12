@@ -94,6 +94,13 @@ fn status_text(status: &api::ChannelLifecycle) -> String {
             description.push_str(peer);
         }
     }
+    if !status.deletion_claim_peers.is_empty() {
+        description.push_str("\nPeers claiming deletion application in the last minute (signed claims cannot establish erasure)");
+        for peer in &status.deletion_claim_peers {
+            description.push_str("\n  ");
+            description.push_str(&label(peer));
+        }
+    }
     if status.awaiting_history.is_some() {
         description.push_str("\nAn archive proof is awaiting history.");
     }

@@ -974,3 +974,27 @@ fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: Strin
     assert_eq!(reports(now), expected == "a");
     assert!(!reports(now + 60_000));
 }
+
+#[when(regex = r"^(\w+) completes local purge and sends a deletion claim to (\w+)$")]
+fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let peer = c.participants[&receiver].0.clone();
+    let node = c.world.node(&c.participants[&actor].0);
+    node.purge_retired_history();
+    node.send_deletion_claim(&c.id, &[peer].into(), now);
+}
+
+#[then(regex = r"^(\w+) has (a|no) deletion claim from (\w+)$")]
+fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&actor].0);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let claims = |at| {
+        node.deletion_claim_peers(proof, at)
+            .any(|peer| peer == &c.participants[&sender].0)
+    };
+    assert_eq!(claims(now), expected == "a");
+    assert!(!claims(now + 60_000));
+}

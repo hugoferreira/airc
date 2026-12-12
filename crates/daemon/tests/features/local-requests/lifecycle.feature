@@ -82,5 +82,6 @@ Feature: Local submission of signed channel lifecycle decisions
       Then the restored daemon holds the signed deletion and refuses group reads
       And the journal and managed state finish local purge
       And the member's countdown is gone
+      And the owner sees the member's proof receipt and signed deletion claim
       When the lifecycle daemon restarts
       Then the restored daemon holds the signed deletion and refuses group reads

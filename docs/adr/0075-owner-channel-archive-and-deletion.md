@@ -38,9 +38,9 @@ The [writer locks](../daemon.md#state-directory) protect cleanup of new
 staging files outside the history directory. Older generic temporary
 files outside that directory have no reliable owner marker. The
 [daemon check](../daemon.md#backup-and-restore) lists them for manual review.
-The clients list authenticated peer reports of proof receipt. Signed
-claims of application and the remaining [release checks](#verification)
-are outstanding.
+The clients list authenticated peer reports of proof receipt and separate
+signed claims of deletion application. Archive application claims and
+the remaining [release checks](#verification) are outstanding.
 
 ## Context
 
@@ -623,7 +623,16 @@ The [Channel window](../gui.md#archive-or-delete-a-group) exports drafts,
 confirms the group and submits signed proofs. The daemon, CLI, MCP and desktop list endpoints that reported
 holding the selected proof in the last minute. These reports expire
 with the peer exchange cache. A pending archive can generate a report
-before its history arrives. No signed application claim exists yet.
+before its history arrives.
+
+After journal and managed-state reclamation, a daemon with a holder
+identity can send a [signed deletion claim](../protocol.md#signed-deletion-claims).
+The receiving daemon checks the exact selected deletion, signer, live
+endpoint binding and freshness. Clients list these endpoints separately
+from proof receipts. The simulator checks receipt before a claim, followed
+by a former holder's claim and expiry. Keyless mailboxes and peers with
+only an invitation cannot issue a holder claim. Neither report establishes
+erasure.
 
 [Local API](../daemon.md#channel-lifecycle-requests) ·
 [Daemon lifecycle scenarios](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
@@ -693,7 +702,8 @@ backup taken after purge retains the deletion and refuses reads. The
 member's running backup taken before deletion still supplies a message
 and a desktop countdown offline. After reconnecting to the restored owner,
 the member selects the same proof, refuses reads, completes local purge
-and removes the countdown. Reads remain closed after another restart.
+and removes the countdown. The owner observes the member's proof receipt
+and signed deletion claim separately. Reads remain closed after another restart.
 Run `cargo xtask scenario daemon-lifecycle restore_deletion` to repeat it.
 The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
 generic temporary file containing old desktop settings stays outside

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use airc_crypto::{KeyFingerprint, PublicKey, Registry};
 use airc_net::{Datagram, MAX_DATAGRAM_BYTES, PeerId};
 use airc_proto::NameAdvertisement;
-use airc_proto::lifecycle::LifecycleExchange;
+use airc_proto::lifecycle::{DeletionClaim, LifecycleExchange};
 use airc_proto::migration::MigrationExchange;
 use airc_proto::owner::OwnerExchange;
 use airc_proto::{
@@ -227,6 +227,10 @@ impl Node {
             if let Ok(frame) = MigrationExchange::from_bytes(&datagram.bytes) {
                 self.on_migration_exchange(&datagram.from, frame, now_ms);
             }
+            return;
+        }
+        if DeletionClaim::recognizes(&datagram.bytes) {
+            self.receive_deletion_claim(&datagram.from, &datagram.bytes, now_ms);
             return;
         }
         if LifecycleExchange::recognizes(&datagram.bytes) {

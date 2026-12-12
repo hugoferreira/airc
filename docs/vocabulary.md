@@ -72,6 +72,7 @@ The documents that state the rules are linked from each section.
 | Lifecycle draft | An exact lifecycle statement with the public genesis, any archive boundary, and authority evidence available for signing | `LifecycleDraft` |
 | Lifecycle proof | Versioned evidence for a lifecycle statement, with the public genesis, required approvals, authority paths, and archive heads when present | `LifecycleProof`, `LifecycleEvidence`, `airc channel lifecycle-certify`, `channel_lifecycle_submit` |
 | Lifecycle exchange | Bounded delivery of a selected proof to an authenticated group peer, with durable acknowledgement before archived history transfer | `LifecycleExchange`, `LifecycleProofRef` |
+| Deletion claim | A holder's signed statement that it applied an exact deletion proof on its endpoint. A claim cannot establish erasure. | `DeletionClaim`, `send_deletion_claim`, `deletion_claim_peers` |
 | Proof peers | Authenticated endpoints reporting the selected lifecycle proof in the last minute | `lifecycle_proof_peers`, `proof_peers` |
 | Lifecycle receipt | Journaled evidence of a received lifecycle proof, its selected decision or pending archive, and authority changes local to the group | `Stored::LifecycleReceipt`, `prepare_lifecycle_receipt`, `restore_journal`, `channel_lifecycle_status` |
 | Lifecycle approval | The signature of a claimed creating owner or permanent observer over a statement and the authority head it recognizes | `LifecycleApproval`, `LifecycleApprover`, `LifecycleAuthorityHead`, `airc channel lifecycle-approve` |

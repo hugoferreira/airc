@@ -258,11 +258,19 @@ impl Panel {
             && status.proof.is_some()
         {
             if status.proof_peers.is_empty() {
-                ui.label(caption("No recent reports for this proof at last refresh."));
+                ui.label(caption("No recent proof receipts at last refresh."));
             } else {
                 ui.collapsing(format!("Reports at last refresh ({})", status.proof_peers.len()), |ui| {
                     ui.label(caption("These peers reported holding the proof in the preceding minute. Application and erasure are unverified."));
                     for peer in &status.proof_peers {
+                        ui.monospace(literal(peer, false));
+                    }
+                });
+            }
+            if deleted && !status.deletion_claim_peers.is_empty() {
+                ui.collapsing(format!("Signed deletion claims at last refresh ({})", status.deletion_claim_peers.len()), |ui| {
+                    ui.label(caption("These peers claimed to have applied this deletion in the preceding minute. Signed claims cannot establish erasure."));
+                    for peer in &status.deletion_claim_peers {
                         ui.monospace(literal(peer, false));
                     }
                 });

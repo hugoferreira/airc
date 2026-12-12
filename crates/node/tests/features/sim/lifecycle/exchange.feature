@@ -44,6 +44,10 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     And the replicas synchronize
     Then Alice has a report from Ben for the selected proof
     And the replica for Ben selects "deletion"
+    And Alice has no deletion claim from Ben
+    When Ben completes local purge and sends a deletion claim to Alice
+    And the replicas synchronize
+    Then Alice has a deletion claim from Ben
     When Ben restarts from the checkpoint
     Then the replica for Ben selects "deletion"
 

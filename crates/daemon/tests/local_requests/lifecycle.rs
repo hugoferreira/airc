@@ -22,6 +22,7 @@ use crate::common::Daemon;
 #[derive(Debug, Default, World)]
 struct Lifecycle {
     local: Local,
+    restored_owner: Option<Daemon>,
     channel: String,
     name: String,
     proof: Vec<u8>,
@@ -539,6 +540,30 @@ async fn reconnect(s: &mut Lifecycle) {
     })
     .await
     .expect("the member did not learn the deletion");
+    s.restored_owner = Some(owner);
+}
+
+#[then("the owner sees the member's proof receipt and signed deletion claim")]
+async fn peer_claim(s: &mut Lifecycle) {
+    let owner = s.restored_owner.take().unwrap();
+    let member = s.local.running().status().await.endpoint;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let status: api::ChannelLifecycle = owner
+                .request(api::Request::ChannelLifecycleStatus {
+                    channel: s.channel.clone(),
+                })
+                .await;
+            assert_eq!(status.proof.as_deref(), Some(s.digest.as_str()));
+            if status.proof_peers.contains(&member) && status.deletion_claim_peers.contains(&member)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("missing proof receipt or signed deletion claim");
     owner.stop().await;
 }
 

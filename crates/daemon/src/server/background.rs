@@ -72,6 +72,19 @@ impl Shared {
             for peer in &peers {
                 let _ = core.node.sync(peer, now());
             }
+            // Repeat detached claims every ten seconds, independently of
+            // proof acknowledgements and without signing on peer demand.
+            if ticks.is_multiple_of(SYNC_EVERY * 5) && !peers.is_empty() {
+                let reclaimed: Vec<_> = core
+                    .reclaimed_history
+                    .iter()
+                    .filter(|channel| core.deletion_reclaimed(channel))
+                    .cloned()
+                    .collect();
+                for channel in reclaimed {
+                    core.node.send_deletion_claim(&channel, &peers, now());
+                }
+            }
             let Core {
                 node, owner_routes, ..
             } = &mut *core;
