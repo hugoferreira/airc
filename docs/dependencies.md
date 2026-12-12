@@ -8,6 +8,10 @@ Rule: code that implements a published standard, a platform convention, or a com
 
 ### Runtime
 
+The browser protocol crate `airc-web` uses the existing `base64`, `zeroize`,
+`serde` and `serde_json` libraries. On browser WASM, `airc-crypto` enables
+`getrandom/wasm_js` for browser entropy.
+
 | Library | Used in | For | Replaced |
 |---|---|---|---|
 | `egui` and `eframe` 0.38 (wgpu on macOS, Glow elsewhere; AccessKit; the system clipboard through `arboard`; links through `webbrowser`) | `airc-gui` | Layout, drawing, input, the clipboard, opening a clicked link in the browser, and the native window | New client |

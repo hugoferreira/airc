@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-12. The browser client, login protocol and anonymous
-guest admission are unimplemented. Revised after security design review. The
+Proposed on 2026-12-12. The shared login codec and browser frames are implemented.
+The endpoint, guest admission and UI are pending. Revised after security design review. The
 resource limits below are proposed defaults awaiting measurement.
 
 ## Context
@@ -102,6 +102,12 @@ retain their separate formats and purposes.
    rules](0029-helper-process-isolation.md). Apply both the current role
    and the login ceiling on each operation. Show the group, acting identity,
    issuer, role and expiry. Reconnect with a fresh proof.
+
+The signed bytes start with ASCII `airc/web-login/v1` and a zero byte.
+Append a compact UTF-8 JSON array of version number 1, origin, purpose,
+ID and challenge. Guest registration adds offer ID, revision, group token
+and public key. IDs and nonces are arrays of byte values. Keys and
+signatures use unpadded base64url. Each JSON frame has one `v1` member.
 
 Keep the seed and private views in memory only. Clear the input after import.
 On sign-out or invalidation cancel reconnects and clear the seed, rendered
@@ -262,7 +268,9 @@ administration continue when browser capacity is full.
 
 ## Verification
 
-All checks are pending.
+The shared codec tests cover malformed tokens, both proof purposes, changed
+fields and refusal of unknown operations and identity overrides. Run
+`cargo test -p airc-web`. The remaining checks follow.
 
 - **Login and attribution.** Build for `wasm32-unknown-unknown`. Compare
   native and WASM token and proof vectors for both purposes. Reject malformed

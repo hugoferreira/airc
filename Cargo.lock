@@ -514,6 +514,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "airc-web"
+version = "0.3.0"
+dependencies = [
+ "airc-crypto",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
