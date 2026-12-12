@@ -481,3 +481,51 @@ pub fn invite_writer(owner: &Party, guest: &Party, channel: &str) {
         })
     });
 }
+
+/// Approve a deletion offline, restart the specified daemon and return the selected proof digest.
+pub fn delete_group_using(
+    owner: &mut Party,
+    group: &str,
+    owner_build: &Path,
+    options: &[&str],
+) -> String {
+    let proof = approve_deletion(owner, group);
+    owner.start_daemon_using(owner_build, options);
+    submit_deletion(owner, group, &proof)
+}
+
+/// Prepare a deletion and leave the owner stopped with the approved proof.
+pub fn approve_deletion(owner: &mut Party, group: &str) -> PathBuf {
+    let draft = owner.dir.join("delete.json");
+    let proof = owner.dir.join("delete.proof");
+    let draft = draft.to_str().unwrap();
+    owner.json(&["channel", "delete", group, "--out", draft]);
+    owner.stop();
+    owner.json(&[
+        "channel",
+        "lifecycle-approve",
+        "delete",
+        "--draft",
+        draft,
+        "--confirm",
+        group,
+        "--complete",
+        "--to",
+        proof.to_str().unwrap(),
+    ]);
+    proof
+}
+
+/// Submit the offline approval and return the selected proof digest.
+pub fn submit_deletion(owner: &Party, group: &str, proof: &Path) -> String {
+    let applied = owner.json(&[
+        "channel",
+        "delete",
+        group,
+        "--proof",
+        proof.to_str().unwrap(),
+        "--confirm",
+        group,
+    ]);
+    text(&applied["status"], "proof")
+}

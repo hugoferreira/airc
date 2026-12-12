@@ -167,6 +167,24 @@ A wait also reads back the ordinary message before it checks the pending request
 | Then | `^the owner sees the member's proof receipt (alone\|and signed deletion claim)$` | [Lifecycle requests](../local_requests/lifecycle.rs) |
 | When | `the member releases the desktop settings lock` | [Lifecycle requests](../local_requests/lifecycle.rs) |
 | Then | `the member's countdown is gone` | [Lifecycle requests](../local_requests/lifecycle.rs) |
+| Given | `^the issuer has given the invitee an unused (full\|compact) invitation$` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Given | `another member holds the signed deletion while the issuer is offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee tries to join and exchanges messages with the holder in another group` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitation remains pending without membership or a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee starts another join after the other holder goes offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the issuer returns and the invitee reconnects` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee receives the signed deletion and cannot read the group` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the channel list omits the deleted group and shows the other join as pending` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the stopped invitee has a stale join record from before deletion` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `backup refuses to copy the stale join record` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee starts again` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee can back up the journal` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Given | `the issuer gives the invitee two compact invitations with different expiry times` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the issuer keeps both verifiers until the first invitation expires` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the issuer removes only the first verifier` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee tries the expired invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the join fails with invitation_expired without a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee uses the other invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
 
 ## Prepare and check signing journals
 

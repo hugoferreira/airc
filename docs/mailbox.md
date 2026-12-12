@@ -171,9 +171,10 @@ log, holds `--max-storage BYTES`, 4 GiB by default. At the ceiling:
   sees without keys: an ACL operation can change what it serves, a
   retraction can shrink the journal. Peers keep the refused entries and
   offer them again in later sync rounds.
-- Entries already held are still served to members, through sync rounds
-  and fetches, so members of every group still receive what the mailbox
-  holds. Fork proofs are kept.
+- The mailbox keeps serving authorized history and retaining fork proofs.
+  It can still accept a [deletion proof](adr/0075-owner-channel-archive-and-deletion.md#peer-delivery-and-durable-backfill),
+  stop serving the group's history, reclaim it and deliver the proof to
+  returning holders after restart.
 - The mailbox starts its own sync rounds every 30 s instead of every 2 s.
 - A warning at `warn` level, on by default, says that storage reached its
   ceiling. `mailbox status` reports `stalled_since_ms`, the ceiling in
@@ -181,8 +182,8 @@ log, holds `--max-storage BYTES`, 4 GiB by default. At the ceiling:
 
 The mailbox stores again once the journal holds less than nine tenths of
 the ceiling, or after a restart with a higher `--max-storage`, and logs a
-second warning when it resumes. Only retractions shrink the journal:
-their bodies leave it at the next checkpoint and compaction. Retractions
+second warning when it resumes. Group deletion can shrink the journal.
+Retractions remove bodies at the next checkpoint and compaction. They
 seldom free a tenth of the ceiling, so in practice resuming is the
 operator's step: restart the mailbox with a higher `--max-storage`. One ceiling covers
 all groups of a mailbox: one group's writers can stall new entries of the

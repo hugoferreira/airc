@@ -334,7 +334,13 @@ impl Shared {
         let mut core = self.core();
         let mut ids = self.scoped_channels(&core)?;
         if self.me == self.main {
-            ids.extend(core.join_observations.channels().cloned());
+            // A request can see the tombstone before the next journal sweep.
+            ids.extend(
+                core.join_observations
+                    .channels()
+                    .filter(|id| core.node.require_not_deleted(id).is_ok())
+                    .cloned(),
+            );
             ids.sort_unstable();
             ids.dedup();
         }

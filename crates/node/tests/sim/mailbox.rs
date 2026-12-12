@@ -5,7 +5,7 @@ fn mailbox(name: &str) -> (PeerId, Node) {
     mailbox_with_registry(name, Registry::default())
 }
 
-fn mailbox_with_registry(name: &str, registry: Registry) -> (PeerId, Node) {
+pub(super) fn mailbox_with_registry(name: &str, registry: Registry) -> (PeerId, Node) {
     let peer = PeerId(name.as_bytes().to_vec());
     let node = Node::new_mailbox(
         registry,

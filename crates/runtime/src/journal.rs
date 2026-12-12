@@ -359,12 +359,14 @@ impl Journal {
             {
                 node.invalidate_lifecycle_reply(channel);
             }
+            tracing::debug!(name: "lifecycle_receipt_committing", "committing lifecycle receipt");
             self.append_records(
                 node.pending_records()
                     .iter()
                     .chain(std::iter::once(&record)),
                 None,
             )?;
+            tracing::debug!(name: "lifecycle_receipt_committed", "committed lifecycle receipt");
             node.take_stored();
             node.restore(record)
                 .map_err(|_| Error::Malformed(self.path.clone()))?;
@@ -446,6 +448,7 @@ impl Journal {
         }
         if self.history_purge == HistoryPurge::Checkpoint {
             self.checkpoint(node)?;
+            tracing::debug!(name: "history_purge_checkpointed", "checkpointed retired history removal");
             self.history_purge = HistoryPurge::Compact;
         }
         if self.history_purge == HistoryPurge::Resume {

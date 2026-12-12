@@ -520,16 +520,8 @@ pub(super) fn add_mailbox(
     admin: &PublicKey,
     channel: &ChannelId,
 ) -> PeerId {
-    let m = PeerId(b"mailbox".to_vec());
-    world.nodes.insert(
-        m.clone(),
-        Node::new_mailbox(
-            world.registry.clone(),
-            m.clone(),
-            TransportKind::InMemory,
-            Box::new(SeededEntropy::new(b"mailbox")),
-        ),
-    );
+    let (m, node) = mailbox::mailbox_with_registry("mailbox", world.registry.clone());
+    world.nodes.insert(m.clone(), node);
     world.node(&m).join(channel);
     let key = world.fresh();
     world

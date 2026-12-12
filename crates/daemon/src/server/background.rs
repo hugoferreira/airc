@@ -75,6 +75,12 @@ impl Shared {
             // Repeat detached claims every ten seconds, independently of
             // proof acknowledgements and without signing on peer demand.
             if ticks.is_multiple_of(SYNC_EVERY * 5) && !peers.is_empty() {
+                let archives: Vec<_> = core
+                    .node
+                    .closed_channels()
+                    .filter(|channel| core.node.archive_revision(channel).is_some())
+                    .cloned()
+                    .collect();
                 let reclaimed: Vec<_> = core
                     .reclaimed_history
                     .iter()
@@ -82,6 +88,9 @@ impl Shared {
                     .cloned()
                     .collect();
                 let Core { node, identity, .. } = &mut *core;
+                for channel in archives {
+                    node.send_archive_claim(&channel, &identity.public, &peers, now());
+                }
                 for channel in reclaimed {
                     node.send_deletion_claim(&channel, &identity.public, &peers, now());
                 }

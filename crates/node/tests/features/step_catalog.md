@@ -32,6 +32,8 @@ remains a separate step.
 | When | `the older replica restarts with Hybrid support` | [Simulator](../sim/behaviour/gherkin/cutover.rs) |
 | When | `^(\w+) goes offline$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `^(\w+) comes online$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
+| When | `^(\w+) comes online at a new endpoint from the checkpoint$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
+| When | `the mailbox restarts from the checkpoint` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `^(\w+) restarts from the (journal\|checkpoint)$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `the direct replicas synchronize` | [Simulator](../sim/behaviour/gherkin/direct_recovery.rs) |
 | When | `the recovery replicas synchronize` | [Simulator](../sim/behaviour/gherkin/recovery.rs) |
@@ -125,17 +127,23 @@ remains a separate step.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
+| When | `^(\w+) starts synchronization with (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^(\w+) has queued no lifecycle frames for (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Then | `^(\w+) has (a\|no) report from (\w+) for the selected proof$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Then | `^(\w+) has (a\|no) deletion claim from (\w+)( until one minute after the latest issue time)?$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) completes local purge and sends a deletion claim to (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| When | `^(\w+) checks for an archive to report to (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^(\w+) has (an\|no) archive claim from (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) sends (\w+) a signed deletion claim (for another proof\|for another endpoint\|from the future\|that has expired)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) receives (\w+)'s deletion (claim twice\|claims in issue order\|claims in reverse order)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
-| When | `^(\w+) records received lifecycle evidence$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| When | `^(?:(\w+)\|the mailbox) records received lifecycle evidence$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) prepares receipt of "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `the prepared receipt is replayed after commit` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Then | `the retry prepares no new receipt record` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
-| Then | `^the replica for (\w+) (holds no selected lifecycle proof\|selects "([^"]+)"\|awaits history for "([^"]+)"\|holds no pending archive)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
-| Then | `^the replica for (\w+) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^the (?:replica for (\w+)\|mailbox) (holds no selected lifecycle proof\|selects "([^"]+)"\|awaits history for "([^"]+)"\|holds no pending archive)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^the (?:replica for (\w+)\|mailbox) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^(\w+) reads "([^"]+)" exactly when "([^"]+)" is selected$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| When | `^(?:(\w+)\|the mailbox) purges retired history$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Given | `the earlier detached lifecycle transfers are set aside` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 
 ## Read archived history and recover excluded entries
@@ -331,7 +339,7 @@ remains a separate step.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Then | `^the (?:mailbox\|replica for (\w+)) (?:holds (the header and body\|only the header) of\|does not hold) "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin.rs) |
+| Then | `^the (?:mailbox\|replica for (\w+)) (?:holds (the header and body\|only the header) of\|does not hold\|cannot export) "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin.rs) |
 | Then | `the replicas hold these parts of the messages:` | [Simulator](../sim/behaviour/gherkin.rs) |
 | Then | `^(Alice and Ben\|Alice\|Ben) reads? (no messages\|these messages in order) in the direct (source\|successor)(?: with her (original\|recovered) key)?:?$` | [Simulator](../sim/behaviour/gherkin/direct_recovery.rs) |
 | When | `Ben delivers the source history keys to Alice's recovered key` | [Simulator](../sim/behaviour/gherkin/direct_recovery.rs) |

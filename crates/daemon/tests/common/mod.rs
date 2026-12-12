@@ -19,6 +19,11 @@ use tokio::{sync::oneshot, task::JoinHandle, time};
 /// Longest time a daemon takes to accept requests.
 const STARTUP: Duration = Duration::from_secs(60);
 
+/// The current compact capabilities in the daemon's private journal.
+pub(super) fn compact_state(paths: &Paths) -> Option<Vec<u8>> {
+    airc_store::read_private(&paths.journal(), b"compact-capabilities/v1").unwrap()
+}
+
 /// A daemon task. Dropping it aborts the task.
 #[derive(Debug)]
 pub struct Daemon {

@@ -382,6 +382,12 @@ fn lifecycle_out(core: &Core, channel: &ChannelId) -> Result<api::ChannelLifecyc
                 .map(text::peer)
                 .collect()
         }),
+        archive_claim_peers: status.selected.map_or_else(Vec::new, |(_, proof)| {
+            core.node
+                .archive_claim_peers(proof, at)
+                .map(text::peer)
+                .collect()
+        }),
         deletion_claim_peers: status.selected.map_or_else(Vec::new, |(_, proof)| {
             core.node
                 .deletion_claim_peers(proof, at)

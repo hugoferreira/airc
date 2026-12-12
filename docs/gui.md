@@ -463,9 +463,11 @@ replicas that receive the proof and starts their managed history purge.
 **Refresh status** shows this daemon's decision and purge progress.
 Expand **Reports at last refresh** to see endpoints that reported holding
 the proof in the preceding minute. Peers may still be waiting for
-history. **Signed deletion claims at last refresh** separately lists
+history. **Signed archive claims at last refresh** lists endpoints whose
+holders claimed to have applied the selected archive boundary in the
+preceding minute. **Signed deletion claims at last refresh** lists
 endpoints whose holders claimed to have applied this deletion in the
-preceding minute. Neither list establishes erasure.
+preceding minute. These reports cannot establish erasure.
 [Offline signing and assembly](daemon.md#channel-lifecycle-requests)
 
 ### Invitations and helpers

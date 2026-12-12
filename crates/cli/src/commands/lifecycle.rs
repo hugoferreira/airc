@@ -93,6 +93,10 @@ fn status_text(status: &api::ChannelLifecycle) -> String {
             "Peers reporting the selected proof in the last minute (application and erasure unverified)",
         ),
         (
+            &status.archive_claim_peers,
+            "Peers with signed claims of applying this archive in the last minute",
+        ),
+        (
             &status.deletion_claim_peers,
             "Peers with signed claims of applying this deletion in the last minute (erasure unverified)",
         ),
@@ -433,6 +437,7 @@ mod tests {
             "proof": "ab", "proof_peers": ["aa"]
         });
         let legacy: api::ChannelLifecycle = serde_json::from_value(value.clone()).unwrap();
+        assert!(legacy.archive_claim_peers.is_empty());
         assert!(legacy.deletion_claim_peers.is_empty());
         assert_eq!(serde_json::to_value(&legacy).unwrap(), value);
         let receipt = "Channel group is deleted\nLocal purge is complete\nPeers reporting the selected proof in the last minute (application and erasure unverified)\n  aa";
