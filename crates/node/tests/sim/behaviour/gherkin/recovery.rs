@@ -217,6 +217,8 @@ fn retained_delivery(s: &mut Scenario) {
 #[when("the recovered device purges the source and restarts from its checkpoint")]
 fn purge_and_restart(s: &mut Scenario) {
     let h = s.recovery.as_mut().unwrap();
+    let source = &h.source.source;
+    let proof = h.device.lifecycle_proof(source).unwrap().to_vec();
     assert!(h.device.has_retired_history());
     h.device.purge_retired_history();
     let checkpoint = h.device.checkpoint().unwrap();
@@ -225,6 +227,7 @@ fn purge_and_restart(s: &mut Scenario) {
     restarted.restore_checkpoint(&checkpoint).unwrap();
     restarted.restored();
     assert!(!restarted.has_retired_history());
+    assert_eq!(restarted.lifecycle_proof(source), Some(proof.as_slice()));
     h.device = restarted;
 }
 

@@ -762,9 +762,10 @@ The observer sent the key in the successor. Before delivery, the device
 recorded a deletion approved by the recovered owner and the observer.
 After sync and again after purge and checkpoint replay, the device
 read the exact signed delivery in the successor. The source, cutover
-and recipient matched. At deletion and at both later checks, the device
-refused source reads, fetches, exports, new key deliveries and missing
-epoch queries with `DeletedChannel`. Removing the shared check
+and recipient matched. The same deletion proof survived purge and replay.
+At deletion and at both later checks, source reads, fetches, history
+archive exports, new key deliveries and missing epoch queries returned
+`DeletedChannel`. Raw envelope export returned `None`. Removing the shared check
 made the query return `UnknownChannel`. The simulation checks access and
 retention. It does not count key unwrap operations.
 Run `cargo xtask scenario node deleted_source_delivery` to repeat it.
