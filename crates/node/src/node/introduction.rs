@@ -1,6 +1,7 @@
 //! Coordinator and recipient state for private introductions. A successful
 //! conditional journal update precedes every outgoing statement and relay.
 
+mod handoff;
 mod recipient;
 mod sealed;
 pub use recipient::{
@@ -9,18 +10,24 @@ pub use recipient::{
 };
 use sealed::Sealed;
 
-use airc_crypto::{Digest, KeyFingerprint, PublicKey, Registry, SecretKey};
+use airc_crypto::{Digest, KeyFingerprint, PublicKey, Registry, SecretKey, Suite, SymmetricKey};
 use airc_proto::introduction::{Binding, Confirmation, Decision, Leg, Link, Request, bindings};
 use airc_proto::{Error::Invalid, IdemKey, Signed, decode_strict, encode};
 use serde::{Deserialize, Serialize};
 
 use super::{Error, Node};
 
+/// Maximum encrypted coordinator or recipient row. The recipient can
+/// retain five signed statements, a relay, a peer contact, a private
+/// reservation and a sealed secret, including their signatures and framing.
+/// Enforce the same bound on writes and on journal discovery.
+pub const MAX_INTRODUCTION_ROW_BYTES: u32 = 256 * 1024;
+
 const SEAL: &str = "airc introduction coordinator v1";
 const INDEX: &str = "airc introduction coordinator row v1";
 
-/// Local handle. The driver retains this retry key across both legs and
-/// never transmits it, even to the recipients.
+/// Local retry key for an explicit start. Never transmitted. A restart
+/// without it can resume an existing row using [`SavedIntroduction`].
 pub struct Introduction {
     /// Identity that initiated the exchange.
     pub introducer: PublicKey,
@@ -41,6 +48,30 @@ impl Introduction {
         )
         .to_bytes()
     }
+}
+
+/// Authenticated coordinator row rediscovered without the initial retry key.
+/// It can be resumed but cannot be used to start a replacement exchange.
+pub struct SavedIntroduction {
+    actor: PublicKey,
+    selector: [u8; 48],
+}
+
+impl SavedIntroduction {
+    /// Opaque selector for a conditional update of this existing exchange.
+    pub fn journal_key(&self) -> [u8; 48] {
+        self.selector
+    }
+}
+
+/// A local journal entry. Discovery conveys no authority to send, release
+/// a contact or act on stale approval. Recheck the row on each operation.
+pub enum IntroductionRecord {
+    /// The local participant initiated this exchange.
+    Coordinator(SavedIntroduction),
+    /// The local participant received this verified request. Check current
+    /// status with [`Response::Receive`] before presenting it.
+    Recipient(Box<RecipientRequest>),
 }
 
 /// A retry of a start must supply the original pair, order and expiry.
@@ -177,13 +208,109 @@ impl PreparedIntroduction<'_> {
     }
 }
 
+/// Authenticates one actor's coordinator and recipient rows during local
+/// discovery. The two keys are derived once per scan and never exported.
+pub struct IntroductionReader<'a> {
+    node: &'a Node,
+    actor: &'a PublicKey,
+    suite: &'a dyn Suite,
+    coordinator: SymmetricKey,
+    recipient: SymmetricKey,
+}
+
+impl IntroductionReader<'_> {
+    /// Unrelated or unauthenticated bytes yield no handle. A direct lookup
+    /// of a known row still fails on corruption. Never overwrite a row
+    /// because it did not appear in a scan.
+    pub fn identify(
+        &self,
+        selector: &[u8; 48],
+        bytes: &[u8],
+    ) -> crate::Result<Option<IntroductionRecord>> {
+        let Ok(row) = Sealed::decode(bytes) else {
+            return Ok(None);
+        };
+        if let Ok(plain) = row.open(self.suite, &self.coordinator, selector) {
+            let exchange: Exchange = decode_strict(&plain)?;
+            if exchange.first.open(&self.node.registry)?.value.introducer != *self.actor {
+                return Err(Invalid("wrong introduction coordinator").into());
+            }
+            return Ok(Some(IntroductionRecord::Coordinator(SavedIntroduction {
+                actor: self.actor.clone(),
+                selector: *selector,
+            })));
+        }
+        let Ok(plain) = row.open(self.suite, &self.recipient, selector) else {
+            return Ok(None);
+        };
+        let request = self.node.open_saved_request(self.actor, selector, &plain)?;
+        Ok(Some(IntroductionRecord::Recipient(Box::new(request))))
+    }
+}
+
 impl Node {
+    /// Scan for introductions with only the participant's local identity.
+    /// This never signs a statement, advances consent or releases a contact.
+    pub fn introduction_reader<'a>(
+        &'a self,
+        actor: &'a PublicKey,
+    ) -> crate::Result<IntroductionReader<'a>> {
+        let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
+        let suite = self.registry.get(actor.suite)?;
+        let key = |domain| suite.derive_key(domain, local.secret.expose(), suite.aead_key_len());
+        Ok(IntroductionReader {
+            node: self,
+            actor,
+            suite,
+            coordinator: key(SEAL),
+            recipient: key(recipient::SEAL),
+        })
+    }
+
+    /// Resume a discovered coordinator row. A missing or substituted row
+    /// must never initialise a new exchange under a recovered selector.
+    pub fn prepare_saved_introduction(
+        &mut self,
+        handle: &SavedIntroduction,
+        action: Action<'_>,
+        previous: &[u8],
+        now_ms: u64,
+    ) -> crate::Result<PreparedIntroduction<'_>> {
+        if matches!(action, Action::Start { .. }) {
+            return Err(Invalid("cannot start an introduction from a saved row").into());
+        }
+        self.prepare_coordinator_row(
+            &handle.actor,
+            handle.selector,
+            action,
+            Some(previous),
+            now_ms,
+        )
+    }
+
     /// Prepare a conditional journal update. The stored value must come
     /// from this handle's journal row. Refuse a missing row on resume,
     /// corrupt ciphertext, a signing hold or a retired participant.
     pub fn prepare_introduction(
         &mut self,
         handle: &Introduction,
+        action: Action<'_>,
+        previous: Option<&[u8]>,
+        now_ms: u64,
+    ) -> crate::Result<PreparedIntroduction<'_>> {
+        self.prepare_coordinator_row(
+            &handle.introducer,
+            handle.journal_key(),
+            action,
+            previous,
+            now_ms,
+        )
+    }
+
+    fn prepare_coordinator_row(
+        &mut self,
+        actor: &PublicKey,
+        aad: [u8; 48],
         action: Action<'_>,
         previous: Option<&[u8]>,
         now_ms: u64,
@@ -197,7 +324,6 @@ impl Node {
                 _ => return Err(Error::SigningHeld),
             }
         }
-        let actor = &handle.introducer;
         let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
         self.verify_current_delegation(&local.chain, actor, None, now_ms)?;
         if !local.chain.is_empty() {
@@ -205,7 +331,6 @@ impl Node {
         }
         let suite = self.registry.get(actor.suite)?;
         let key = suite.derive_key(SEAL, local.secret.expose(), suite.aead_key_len());
-        let aad = handle.journal_key();
         let original = previous
             .map(|bytes| Sealed::decode(bytes)?.open(suite, &key, &aad))
             .transpose()?;
@@ -305,13 +430,7 @@ impl Node {
         let sealed = if original.as_ref() == Some(&updated) {
             None
         } else {
-            Some(encode(&Sealed::new(
-                suite,
-                &key,
-                &aad,
-                &updated,
-                &mut *self.entropy,
-            )?)?)
+            Some(Sealed::new(suite, &key, &aad, &updated, &mut *self.entropy)?.row()?)
         };
         Ok(PreparedIntroduction {
             sealed,

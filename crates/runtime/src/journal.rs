@@ -11,6 +11,15 @@ use airc_proto::{ChannelId, decode_strict, encode};
 
 use airc_state::{Error, Paths, io_at};
 
+/// One bounded scan of opaque local journal keys. A page may contain no
+/// matching records and still have a continuation.
+pub struct IntroductionPage {
+    /// Authenticated rows for this actor. Recheck each row before acting.
+    pub records: Vec<airc_node::introduction::IntroductionRecord>,
+    /// Last key examined, when a further page might exist.
+    pub next: Option<[u8; 48]>,
+}
+
 /// State needed to restore a node from the journal.
 pub struct JournalContents {
     /// Latest replica checkpoint, if any.
@@ -485,6 +494,55 @@ impl Journal {
         }
         self.compaction = Compaction::Pending;
         Ok(())
+    }
+
+    /// Examine at most sixteen candidate rows without exposing a list of
+    /// other participants or changing the database. Keep the cursor local.
+    /// Rescan from the start to pick up concurrent inserts behind the cursor.
+    pub fn introduction_page(
+        &self,
+        reader: &airc_node::introduction::IntroductionReader<'_>,
+        after: Option<&[u8; 48]>,
+    ) -> Result<airc_node::Result<IntroductionPage>, Error> {
+        const LIMIT: u16 = 16;
+        let rows = self.log().private_page(
+            after,
+            LIMIT,
+            airc_node::introduction::MAX_INTRODUCTION_ROW_BYTES,
+        )?;
+        let next = rows.get(usize::from(LIMIT) - 1).map(|row| row.key);
+        let mut records = Vec::new();
+        for row in rows {
+            let Some(bytes) = row.value else { continue };
+            match reader.identify(&row.key, &bytes) {
+                Ok(Some(record)) => records.push(record),
+                Ok(None) => {}
+                Err(error) => return Ok(Err(error)),
+            }
+        }
+        Ok(Ok(IntroductionPage { records, next }))
+    }
+
+    /// Continue a rediscovered exchange without the initial start token.
+    /// Always reread the current row and require a matching durable commit.
+    pub fn resume_introduction(
+        &mut self,
+        node: &mut Node,
+        handle: &airc_node::introduction::SavedIntroduction,
+        action: airc_node::introduction::Action<'_>,
+        now_ms: u64,
+    ) -> Result<airc_node::Result<airc_node::introduction::Progress>, Error> {
+        let key = handle.journal_key();
+        let Some(prior) = self.private(&key)? else {
+            return Ok(Err(
+                airc_proto::Error::Invalid("unknown introduction").into()
+            ));
+        };
+        let prepared = match node.prepare_saved_introduction(handle, action, &prior, now_ms) {
+            Ok(prepared) => prepared,
+            Err(error) => return Ok(Err(error)),
+        };
+        prepared.commit(|next| Ok(self.log().commit_private(&key, Some(&prior), next, None)?))
     }
 
     /// Advances the local introducer's exchange in one durable conditional

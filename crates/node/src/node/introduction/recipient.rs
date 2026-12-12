@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 const BLOCK: &str = "airc introduction block v1";
 const INDEX: &str = "airc introduction recipient row v1";
-const SEAL: &str = "airc introduction recipient v1";
+pub(super) const SEAL: &str = "airc introduction recipient v1";
 const SECRET: &str = "airc introduction exchange secret v1";
 
 /// Verified handle for one recipient and one signed request.
@@ -20,6 +20,8 @@ pub struct RecipientRequest {
     signed: Signed<Request>,
     request: Request,
     id: Digest,
+    // Only a newly arrived signed request may initialise a journal row.
+    recovered: bool,
 }
 
 impl RecipientRequest {
@@ -37,6 +39,7 @@ impl RecipientRequest {
             signed,
             request: opened.value,
             id: opened.id,
+            recovered: false,
         })
     }
 
@@ -273,8 +276,19 @@ impl Node {
         let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
         let suite = self.registry.get(actor.suite)?;
         let key = suite.derive_key(SEAL, local.secret.expose(), suite.aead_key_len());
-        let held: Received = decode_strict(&Sealed::decode(bytes)?.open(suite, &key, selector)?)?;
-        let handle = RecipientRequest::new(held.request, actor, &self.registry)?;
+        let plain = Sealed::decode(bytes)?.open(suite, &key, selector)?;
+        self.open_saved_request(actor, selector, &plain)
+    }
+
+    pub(super) fn open_saved_request(
+        &self,
+        actor: &PublicKey,
+        selector: &[u8; 48],
+        plain: &[u8],
+    ) -> crate::Result<RecipientRequest> {
+        let held: Received = decode_strict(plain)?;
+        let mut handle = RecipientRequest::new(held.request, actor, &self.registry)?;
+        handle.recovered = true;
         if &handle.journal_key() != selector {
             return Err(Invalid("wrong introduction selector").into());
         }
@@ -315,7 +329,7 @@ impl Node {
         };
         let mut held: Received = match &original {
             Some(bytes) => decode_strict(bytes)?,
-            None if matches!(action, Response::Receive) => Received {
+            None if !handle.recovered && matches!(action, Response::Receive) => Received {
                 private: None,
                 request: handle.signed.clone(),
                 state: State::Waiting,
@@ -337,13 +351,7 @@ impl Node {
             None
         } else {
             let suite = self.registry.get(actor.suite)?;
-            Some(encode(&Sealed::new(
-                suite,
-                &key,
-                &aad,
-                &updated,
-                &mut *self.entropy,
-            )?)?)
+            Some(Sealed::new(suite, &key, &aad, &updated, &mut *self.entropy)?.row()?)
         };
         Ok(PreparedResponse {
             sealed,

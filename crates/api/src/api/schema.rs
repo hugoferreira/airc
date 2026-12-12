@@ -90,6 +90,7 @@ operation_results! {
     ChannelMigrate = "channel_migrate" => Channel,
     ChannelInvite = "channel_invite" => Invite,
     ChannelInviteCompact = "channel_invite_compact" => Invite,
+    ContactIntroduced = "contact_introduced" => CompactContactResolved,
     ContactIssue = "contact_issue" => CompactContactIssued,
     ContactResolve = "contact_resolve" => CompactContactResolved,
     ContactStage = "contact_stage" => ContactReference,

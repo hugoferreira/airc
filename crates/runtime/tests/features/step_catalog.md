@@ -113,6 +113,10 @@ with a link to the Rust binding for each runner.
 | When | `Charlie's withdrawal wins while Bob's approval is being saved` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `a changed recipient or deadline cannot reuse the exchange key` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `another exchange cannot resume a copied row` | [Runtime](../behaviour/journal/introduction.rs) |
+| Given | `the same journal holds Charlie's request behind a page of unrelated rows` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `both participants lose their handles and reopen the journal` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `Charlie can find only the request and Alice only the exchange` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `neither saved handle can recreate a missing row` | [Runtime](../behaviour/journal/introduction.rs) |
 
 ## Decide and recover a private introduction
 

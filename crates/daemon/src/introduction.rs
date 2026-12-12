@@ -10,7 +10,7 @@ use airc_node::Node;
 use airc_node::introduction::{
     ContactChoice, PrivateIdentity, RecipientRequest, Response, ResponseStatus,
 };
-use airc_proto::{IdemKey, TransportKind};
+use airc_proto::{IdemKey, TransportKind, introduction::Contact};
 use airc_state::{Paths, files, io_at};
 use secrecy::{ExposeSecret, SecretString};
 
@@ -36,9 +36,9 @@ pub enum ProvisionError {
     EmptyPassphrase,
 }
 
-/// An independent node used only to sign the selected contact. Start its
-/// daemon separately for the relationship after dropping this handle,
-/// which holds the daemon lock. Never add its keys to the primary.
+/// A pending identity used only to sign the selected contact. Drop this
+/// handle to release its lock and call [`install_private_handoff`] after
+/// delivery. Start the daemon only on the directory returned by that call.
 pub struct PrivateParticipant {
     paths: Paths,
     node: Node,
@@ -47,7 +47,7 @@ pub struct PrivateParticipant {
 }
 
 impl PrivateParticipant {
-    /// Directory for running and backing up this participant independently.
+    /// Location of the pending keys. This directory is not ready for launch.
     pub fn paths(&self) -> &Paths {
         &self.paths
     }
@@ -89,15 +89,24 @@ impl PrivateParticipant {
         passphrase: &SecretString,
         now_ms: u64,
     ) -> Result<Self, ProvisionError> {
-        let paths = directory(root, saved.directory);
+        let paths = directory(root, saved.directory)?;
         let lock = claim_pending(&paths)?;
+        check_blank_profile(&paths)?;
+        Self::load_pinned(paths, lock, saved, passphrase, now_ms)
+    }
+
+    fn load_pinned(
+        paths: Paths,
+        lock: fs::File,
+        saved: &PrivateIdentity,
+        passphrase: &SecretString,
+        now_ms: u64,
+    ) -> Result<Self, ProvisionError> {
         check_path(&paths.keys(), false)?;
-        check_path(&paths.profile(), false)?;
         let public = Keys::public(&paths)?;
         if !public.protected || public.identity != saved.identity || public.kem != saved.kem {
             return Err(ProvisionError::Identity);
         }
-        check_blank_profile(&paths)?;
         let keys = Keys::load(&paths, Some(passphrase))?;
         let private = Self::from_keys(paths, keys, lock, now_ms)?;
         if saved.transport != TransportKind::Iroh
@@ -116,6 +125,11 @@ impl PrivateParticipant {
 fn claim_pending(paths: &Paths) -> Result<fs::File, ProvisionError> {
     check_path(&paths.dir, true)?;
     let lock = crate::local::claim_stopped_daemon(paths).map_err(io_at(&paths.dir))?;
+    check_pending(paths)?;
+    Ok(lock)
+}
+
+fn check_pending(paths: &Paths) -> Result<(), ProvisionError> {
     for entry in fs::read_dir(&paths.dir).map_err(io_at(&paths.dir))? {
         let entry = entry.map_err(io_at(&paths.dir))?;
         if !matches!(
@@ -126,10 +140,11 @@ fn claim_pending(paths: &Paths) -> Result<fs::File, ProvisionError> {
         }
         check_path(&entry.path(), false)?;
     }
-    Ok(lock)
+    Ok(())
 }
 
 fn check_blank_profile(paths: &Paths) -> Result<(), ProvisionError> {
+    check_path(&paths.profile(), false)?;
     let profile = Profile::load(paths)?;
     if profile.card.is_some()
         || profile.status.is_some()
@@ -150,8 +165,12 @@ fn check_path(path: &Path, dir: bool) -> Result<(), ProvisionError> {
     Ok(())
 }
 
-fn directory(root: &Path, id: IdemKey) -> Paths {
-    Paths::at(root.join(crate::text::hex(&id.0)))
+fn directory(root: &Path, id: IdemKey) -> Result<Paths, ProvisionError> {
+    let paths = Paths::at(root.join(crate::text::hex(&id.0)));
+    #[cfg(unix)]
+    std::os::unix::net::SocketAddr::from_pathname(paths.socket())
+        .map_err(io_at(&paths.socket()))?;
+    Ok(paths)
 }
 
 /// Create or reopen the reserved private identity in an existing owner-only
@@ -182,7 +201,7 @@ pub fn provision_private_identity(
     }
     let mut id = IdemKey([0; 16]);
     OsEntropy.fill(&mut id.0).map_err(airc_state::Error::from)?;
-    let paths = directory(root, id);
+    let paths = directory(root, id)?;
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -205,19 +224,13 @@ pub fn provision_private_identity(
     }
 }
 
-/// Recover an interrupted first handoff without creating keys, sending
-/// anything or using the primary as a substitute. The caller retains only
-/// the local recipient, row selector and private root across a restart.
-/// After the first private daemon start, use its ordinary state directory.
-pub fn recover_private_handoff(
+fn verified_handoff(
     journal: &mut Journal,
     primary: &mut Node,
     actor: &PublicKey,
     selector: &[u8; 48],
-    root: &Path,
-    passphrase: &SecretString,
     now_ms: u64,
-) -> Result<(PrivateParticipant, airc_proto::introduction::Contact), ProvisionError> {
+) -> Result<(Box<PrivateIdentity>, Contact), ProvisionError> {
     let row = journal
         .private(selector)?
         .ok_or(ProvisionError::Unavailable)?;
@@ -227,15 +240,74 @@ pub fn recover_private_handoff(
     else {
         return Err(ProvisionError::Unavailable);
     };
-    check_path(root, true)?;
-    let private = PrivateParticipant::reopen(root, &saved, passphrase, now_ms)?;
     let ResponseStatus::Received { identity, peer } =
         journal.respond_to_introduction(primary, &request, Response::RecoverContact, now_ms)??
     else {
         return Err(ProvisionError::Unavailable);
     };
-    if identity != private.identity {
+    if identity != saved.identity {
         return Err(ProvisionError::Identity);
     }
-    Ok((private, *peer))
+    Ok((saved, *peer))
+}
+/// Install the authenticated contact before the private daemon's first start.
+/// A retry verifies a previous install without modifying the existing journal
+/// or returning a provisional signing node. Run on a blocking worker.
+pub fn install_private_handoff(
+    journal: &mut Journal,
+    primary: &mut Node,
+    actor: &PublicKey,
+    selector: &[u8; 48],
+    root: &Path,
+    passphrase: &SecretString,
+    now_ms: u64,
+) -> Result<Paths, ProvisionError> {
+    let (saved, peer) = verified_handoff(journal, primary, actor, selector, now_ms)?;
+    check_path(root, true)?;
+    let paths = directory(root, saved.directory)?;
+    check_path(&paths.dir, true)?;
+    let lock = crate::local::claim_stopped_daemon(&paths).map_err(io_at(&paths.dir))?;
+    let target = paths.journal();
+    let installed = target.try_exists().map_err(io_at(&target))?;
+    if installed {
+        check_path(&target, false)?;
+    } else {
+        check_pending(&paths)?;
+        check_blank_profile(&paths)?;
+    }
+    let mut private = PrivateParticipant::load_pinned(paths, lock, &saved, passphrase, now_ms)?;
+    let key = private.node.private_contact_selector(&saved.identity)?;
+    if !installed {
+        let row = private
+            .node
+            .seal_private_contact(&saved.identity, &peer, now_ms)?;
+        publish_journal(root, &target, &key, &row)?;
+    }
+    let row = airc_store::read_private(&target, &key)
+        .map_err(airc_state::Error::from)?
+        .ok_or(ProvisionError::Identity)?;
+    if private.node.open_private_contact(&saved.identity, &row)? != peer {
+        return Err(ProvisionError::Identity);
+    }
+    // Also retry the directory flush if publication succeeded but it failed.
+    files::sync_parent(&target).map_err(io_at(&target))?;
+    Ok(private.paths)
+}
+
+// Stage outside the pending directory. Even a process death before the
+// atomic install leaves that directory eligible for another attempt.
+fn publish_journal(root: &Path, to: &Path, key: &[u8], row: &[u8]) -> Result<(), ProvisionError> {
+    let stage = tempfile::tempdir_in(root).map_err(io_at(root))?;
+    let paths = Paths::at(stage.path());
+    let (mut journal, _) = Journal::open(&paths)?;
+    journal.append_with_private(&[], [airc_store::Change::Put(key, row)])?;
+    // A SQLite snapshot includes the WAL. Never publish a bare open database.
+    let image = tempfile::NamedTempFile::new_in(stage.path())
+        .map_err(io_at(stage.path()))?
+        .into_temp_path();
+    airc_store::copy(&paths.journal(), &image).map_err(airc_state::Error::from)?;
+    image
+        .persist_noclobber(to)
+        .map_err(|e| io_at(to)(e.error))?;
+    Ok(())
 }

@@ -1,7 +1,7 @@
 //! Coordinator tests reopen a real journal with an independently restored identity.
 use super::*;
 use airc_crypto::{PublicKey, SecretKey, SeededEntropy};
-use airc_node::introduction::{Action, Closure, Introduction, Progress};
+use airc_node::introduction::{Action, Closure, Introduction, IntroductionRecord, Progress};
 use airc_proto::Signed;
 use airc_proto::introduction::{Choice, Decision, Leg, Offer, Request};
 
@@ -131,11 +131,16 @@ fn restart(w: &mut Disk, at: u64) {
     journal.compact().unwrap();
     drop(w.journal.take());
     let (mut journal, held) = Journal::open(&w.paths).unwrap();
-    let (mut node, _) = seeded_node(b"Alice");
+    let (mut node, actor) = seeded_node(b"Alice");
     node.restore_journal(held.checkpoint.as_ref(), held.records)
         .unwrap();
+    let reader = node.introduction_reader(&actor).unwrap();
+    let page = journal.introduction_page(&reader, None).unwrap().unwrap();
+    let [IntroductionRecord::Coordinator(saved)] = page.records.as_slice() else {
+        panic!("expected one coordinator row after restart");
+    };
     let result = journal
-        .coordinate_introduction(&mut node, &t.handle, Action::Resume, at)
+        .resume_introduction(&mut node, saved, Action::Resume, at)
         .unwrap();
     let new = result.as_ref().expect("resume must succeed after restart");
     if let Ok(old) = &t.result {
@@ -369,4 +374,145 @@ fn copied(w: &mut Disk) {
             .is_err()
     );
     assert!(journal.private(&key).unwrap().unwrap() == old);
+}
+#[given("the same journal holds Charlie's request behind a page of unrelated rows")]
+fn mixed(w: &mut Disk) {
+    use airc_node::introduction::{RecipientRequest, Response, ResponseStatus};
+    let t = w.trial.as_ref().unwrap();
+    let journal = w.journal.as_mut().unwrap();
+    let (mut node, actor) = seeded_node(b"Charlie");
+    let request = RecipientRequest::new(t.first.clone(), &actor, node.registry()).unwrap();
+    assert!(matches!(
+        journal
+            .respond_to_introduction(&mut node, &request, Response::Receive, 2)
+            .unwrap()
+            .unwrap(),
+        ResponseStatus::Waiting
+    ));
+    let original = journal.private(&t.handle.journal_key()).unwrap().unwrap();
+    let keys: Vec<_> = (0..16u8)
+        .map(|i| {
+            let mut key = [0; 48];
+            key[47] = i;
+            key
+        })
+        .collect();
+    // Even a valid sealed row copied into another slot must be ignored.
+    journal
+        .append_with_private(
+            &[],
+            keys.iter()
+                .map(|key| airc_store::Change::Put(key, &original)),
+        )
+        .unwrap();
+}
+
+#[when("both participants lose their handles and reopen the journal")]
+fn lose_handles(w: &mut Disk) {
+    drop(w.trial.take());
+    drop(w.journal.take());
+    w.journal = Some(Journal::open(&w.paths).unwrap().0);
+}
+
+fn discover(journal: &Journal, node: &Node, actor: &PublicKey) -> Vec<IntroductionRecord> {
+    let reader = node.introduction_reader(actor).unwrap();
+    let first = journal.introduction_page(&reader, None).unwrap().unwrap();
+    assert!(first.records.is_empty());
+    let cursor = first
+        .next
+        .expect("an empty page can still have a successor");
+    let last = journal
+        .introduction_page(&reader, Some(&cursor))
+        .unwrap()
+        .unwrap();
+    assert!(last.next.is_none());
+    last.records
+}
+
+#[then("Charlie can find only the request and Alice only the exchange")]
+fn own_rows(w: &mut Disk) {
+    use airc_node::introduction::{Response, ResponseStatus};
+    let journal = w.journal.as_mut().unwrap();
+    let (mut alice, a) = seeded_node(b"Alice");
+    let (mut charlie, c) = seeded_node(b"Charlie");
+    let (bob, b) = seeded_node(b"Bob");
+    assert!(discover(journal, &bob, &b).is_empty());
+    let [IntroductionRecord::Recipient(request)] = &discover(journal, &charlie, &c)[..] else {
+        panic!("wrong recipient records")
+    };
+    let [IntroductionRecord::Coordinator(saved)] = &discover(journal, &alice, &a)[..] else {
+        panic!("wrong coordinator records")
+    };
+    let start = Action::Start {
+        first: &c,
+        second: &b,
+        expires_ms: 100,
+    };
+    assert!(
+        journal
+            .resume_introduction(&mut alice, saved, start, 3)
+            .unwrap()
+            .is_err()
+    );
+    let Progress::First(first) = journal
+        .resume_introduction(&mut alice, saved, Action::Resume, 3)
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("a scan must not advance the exchange")
+    };
+    assert_eq!(request.id(), &first.open(alice.registry()).unwrap().id);
+    let ResponseStatus::Decision(no) = journal
+        .respond_to_introduction(&mut charlie, request, Response::Decline, 4)
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("missing refusal")
+    };
+    let result = journal
+        .resume_introduction(&mut alice, saved, Action::Answer(&no), 5)
+        .unwrap()
+        .unwrap();
+    assert_eq!(result, Progress::Closed(Closure::Declined));
+}
+
+#[then("neither saved handle can recreate a missing row")]
+fn no_recreation(w: &mut Disk) {
+    let journal = w.journal.as_mut().unwrap();
+    let (mut alice, a) = seeded_node(b"Alice");
+    let [IntroductionRecord::Coordinator(saved)] = &discover(journal, &alice, &a)[..] else {
+        panic!("missing closed exchange")
+    };
+    let (mut charlie, c) = seeded_node(b"Charlie");
+    let [IntroductionRecord::Recipient(request)] = &discover(journal, &charlie, &c)[..] else {
+        panic!("missing declined request")
+    };
+    let key = saved.journal_key();
+    journal
+        .append_with_private(&[], [airc_store::Change::Delete(&key)])
+        .unwrap();
+    assert!(
+        journal
+            .resume_introduction(&mut alice, saved, Action::Resume, 6)
+            .unwrap()
+            .is_err()
+    );
+    assert!(journal.private(&key).unwrap().is_none());
+    let key = request.journal_key();
+    journal
+        .append_with_private(&[], [airc_store::Change::Delete(&key)])
+        .unwrap();
+    assert!(
+        journal
+            .respond_to_introduction(
+                &mut charlie,
+                request,
+                airc_node::introduction::Response::Receive,
+                6
+            )
+            .unwrap()
+            .is_err(),
+        "a recovered refusal was recreated as a new request"
+    );
+    assert!(journal.private(&key).unwrap().is_none());
 }

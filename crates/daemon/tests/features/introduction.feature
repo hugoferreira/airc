@@ -32,13 +32,24 @@ Feature: An independent private identity for an introduction
     And Cedar's directory becomes unavailable
     Then reloading the request creates no replacement identity
 
+  @unix
+  Scenario: A root too long for the daemon socket cannot reserve an identity
+    When Charlie tries to prepare Cedar under a root too long for a Unix socket
+    Then the private identity root stays empty
+
   Scenario: A blocked request cannot create an identity
     When Charlie blocks the introducer before preparing a private identity
     Then the private identity root stays empty
 
+  Scenario: A handoff cannot overwrite a journal that appeared during delivery
+    When Charlie prepares the private identity Cedar
+    And both participants trust Alice for this request and exchange their chosen contacts
+    Then installing the contact leaves the unrelated journal untouched
+
   Scenario: The chosen contacts can start their own direct channel
     When Charlie prepares the private identity Cedar
     And both participants trust Alice for this request and exchange their chosen contacts
-    And Charlie restarts with only the request selector and recovers the private handoff
+    And Charlie restarts without the request selector and recovers the private handoff
+    And Cedar starts and stops before anyone retrieves the peer contact
     Then Bob and Cedar exchange direct messages over loopback and recover them after restart
     And neither Alice nor Charlie has the new direct channel

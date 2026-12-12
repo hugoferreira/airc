@@ -123,7 +123,9 @@ unmodified rehearsals, lock handling, moderation notices and retraction.
 
 [Introduction scenarios](0078-private-references-and-introductions.md#verification)
 exercise coordinator and recipient rows through conditional updates,
-restart, compaction and contact handoff. Select `introduction` for both
+restart, compaction and contact handoff. Both roles can rediscover
+their rows after losing their local handles. A copied ciphertext
+under another key authenticates for neither role. Select `introduction` for both
 roles or `recipient` for the recipient and contact exchange cases.
 
 Run `cargo xtask scenario runtime-journal` or select `record`, `restart`,

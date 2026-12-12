@@ -44,6 +44,7 @@ source: crates/cli/tests/cli/output.rs
     "channel_revoke_batch": "MembershipRevocations",
     "channel_revoke_plan": "MembershipRevocationPlan",
     "channel_rotate": "Written",
+    "contact_introduced": "CompactContactResolved",
     "contact_issue": "CompactContactIssued",
     "contact_resolve": "CompactContactResolved",
     "contact_resolve_reference": "CompactContactResolved",
@@ -1737,6 +1738,19 @@ source: crates/cli/tests/cli/output.rs
           "history",
           "ttl_ms",
           "uses"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Read the peer contact installed on this independent private identity.\nDoes not release a contact, dial a peer or start an introduction.",
+        "properties": {
+          "op": {
+            "const": "contact_introduced",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
         ],
         "type": "object"
       },
@@ -7178,7 +7192,7 @@ source: crates/cli/tests/cli/output.rs
     },
     "CompactContactResolved": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "Public keys verified against a compact contact token.",
+      "description": "Verified public keys from a compact contact or completed introduction.",
       "properties": {
         "contact": {
           "description": "The full contact token for membership and direct messaging.",

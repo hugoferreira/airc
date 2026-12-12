@@ -518,6 +518,9 @@ pub(crate) enum ChannelGuideCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum ContactCommand {
+    /// Print the contact saved for this private identity by an introduction.
+    /// Reads local state without contacting the peer.
+    Introduced,
     /// Issue a compact bearer token for this daemon's hybrid identity.
     Issue {
         /// Lifetime in seconds, up to seven days.

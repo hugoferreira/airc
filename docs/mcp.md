@@ -314,6 +314,7 @@ the exact argument contract, and `airc schema` describes the underlying API.
 | `join_cancel` | `channel_join_cancel` | discards a pending compact invitation using only its channel token |
 | `invite`, `invite_compact` | `channel_invite`, `channel_invite_compact` | each call issues a new bearer invitation. [Group administration](#group-administration) |
 | `request_keys` | `channel_request_keys` | writes a request to resend the acting identity's entitled channel keys |
+| `introduced_contact` | `contact_introduced` | reads the [private identity’s saved contact](daemon.md#private-identities-for-introductions) for `dm` on its primary connection, without dialing or granting consent |
 | `resolve_contact` | `contact_resolve_reference` | consumes an operator-staged reference and returns the verified full contact for `grant` or `dm` |
 | `grant`, `revoke`, `leave` | `channel_grant`, `channel_revoke`, `channel_leave` | entry |
 | `change_member_role` | `channel_change_member_role` | entry |
@@ -425,6 +426,7 @@ CLI and hand back the signed files for submission. [Lifecycle requests](daemon.m
 | Local operations | Reason and available MCP path |
 |---|---|
 | `stop`, `signing_release`, `identity_reload`, `identity_adopt`, `sub_bind` | Daemon service, local identity and credential setup, recovery, and launcher connection binding. Use `status` for the acting identity and `create_sub` or `renew_sub` for authorized helper management. |
+| `web_issue`, `web_revoke`, `web_offer`, `web_withdraw`, `web_list` | The local operator manages [browser logins and guest offers](daemon.md#browser-administration) on the trusted connection. |
 | `daemon_backup` | A local operator chooses the filesystem destination for a state snapshot. |
 | `changes` | Low-level daemon revision waiting for local clients. Use `inbox_wait` for addressed messages or subscribe to the inbox resource. |
 | `peer_add`, `peer_list`, `peer_discover`, `peer_lookup`, `peer_pin`, `peer_unpin`, `peer_auth_show`, `peer_auth_rotate`, `mailbox_register`, `mailbox_retry` | Transport discovery, addressing, trust configuration, and retries. Use `mailboxes` and `set_mailbox` for channel authorization and status. |

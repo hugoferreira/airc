@@ -56,6 +56,38 @@ fn replace_private(s: &mut Journal, value: String, prior: String) {
     s.outcome = Some(Outcome::Replaced(changed));
 }
 
+#[when("the caller saves private keys of different widths out of order")]
+fn page_keys(s: &mut Journal) {
+    let keys: &[&[u8]] = &[&[255, 0], &[0], &[1, 0], &[0, 0], &[1, 0, 0]];
+    s.log()
+        .append_with_private([], keys.iter().map(|key| Change::Put(key, b"value")))
+        .unwrap();
+}
+
+#[then("two private keys fit the first page and one remains on the next")]
+fn key_pages(s: &mut Journal) {
+    let log = s.log();
+    assert!(log.private_page::<2>(None, 0, 5).unwrap().is_empty());
+    let first = log.private_page::<2>(None, 2, 5).unwrap();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].key, [0, 0]);
+    assert_eq!(first[1].key, [1, 0]);
+    assert_eq!(first[1].value.as_deref(), Some(&b"value"[..]));
+    let next = log.private_page(Some(&first[1].key), 2, 4).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].key, [255, 0]);
+    assert!(next[0].value.is_none());
+    assert!(
+        log.private_page(Some(&next[0].key), 2, 5)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        log.private(&next[0].key).unwrap().as_deref(),
+        Some(&b"value"[..])
+    );
+}
+
 #[when("the caller records a block")]
 fn block(s: &mut Journal) {
     s.log()

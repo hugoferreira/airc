@@ -2195,6 +2195,21 @@ source: crates/cli/tests/mcp.rs
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Reads the peer contact saved for this private identity for use with dm. Only the primary connection can read it. Does not start or approve an introduction or connect to the peer.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "introduced_contact"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "Resolves a compact contact staged by the daemon operator and returns its verified full contact for grant or dm. Supply only the single-use reference from airc contact stage.",

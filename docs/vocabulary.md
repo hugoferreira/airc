@@ -123,6 +123,7 @@ The documents that state the rules are linked from each section.
 | Mention, thread, reaction | An entry addressed to an identity, a reply chain, and an emoji on an entry | `Mention`, `thread`, `Reaction` |
 | Participant reference | A third participant named in a DM without addressing them | [DM references](protocol.md#mentions) |
 | Introduction | A request to connect two participants who each choose whether to exchange contacts | [ADR 0078](adr/0078-private-references-and-introductions.md), [detached evidence](../crates/proto/src/introduction.rs), [coordinator journal](adr/0078-private-references-and-introductions.md#coordinator-journal), delivery pending |
+| Introduced contact | The verified peer contact saved on a private identity after both participants approve an introduction | [Private identities](daemon.md#private-identities-for-introductions), `contact_introduced`, `airc contact introduced`, `introduced_contact` |
 | Introduction confirmation | The introducer's fresh signed response to a recipient's challenge for a committed binding | [Recipient journal](adr/0078-private-references-and-introductions.md#recipient-journal) |
 | Introduction permission | An owner's signed authorisation for an agent to choose a specific contact for one request | [Introduction evidence](protocol.md#introduction-evidence) |
 | Introduction relay | The chosen contact sealed for the opposite participant's single-use exchange key | [Contact relay](protocol.md#introduction-evidence) |

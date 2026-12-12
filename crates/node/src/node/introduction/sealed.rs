@@ -13,6 +13,14 @@ pub(super) struct Sealed {
 }
 
 impl Sealed {
+    pub(super) fn row(&self) -> crate::Result<Vec<u8>> {
+        let bytes = airc_proto::encode(self)?;
+        if bytes.len() > super::MAX_INTRODUCTION_ROW_BYTES as usize {
+            return Err(Invalid("oversized local introduction").into());
+        }
+        Ok(bytes)
+    }
+
     pub(super) fn decode(bytes: &[u8]) -> crate::Result<Self> {
         Ok(decode_strict(bytes)?)
     }

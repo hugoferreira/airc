@@ -483,6 +483,9 @@ pub enum Request {
         /// Number of identities admitted.
         uses: u32,
     },
+    /// Read the peer contact installed on this independent private identity.
+    /// Does not release a contact, dial a peer or start an introduction.
+    ContactIntroduced,
     /// Explicitly issues a compact contact for the primary hybrid identity.
     ContactIssue {
         /// Lifetime in milliseconds.

@@ -6,8 +6,8 @@ use airc_crypto::{
     suites::{Hybrid, PostQuantum},
 };
 use airc_node::introduction::{
-    Action, Challenge, ContactChoice, Introduction, Progress, RecipientRequest, Response,
-    ResponseStatus as Status,
+    Action, Challenge, ContactChoice, Introduction, IntroductionRecord, Progress, RecipientRequest,
+    Response, ResponseStatus as Status,
 };
 use airc_proto::introduction::{
     Binding, Confirmation, Contact, Decision, Permission, Relay, Request,
@@ -94,7 +94,7 @@ impl Side {
         journal.checkpoint(&mut self.node).unwrap();
         journal.compact().unwrap();
         drop(journal);
-        let selector = self.request.take().map(|request| request.journal_key());
+        let had_request = self.request.take().is_some();
         self.decision = None;
         self.peer = None;
         let (journal, held) = Journal::open(&Paths::at(self.temp.path())).unwrap();
@@ -103,7 +103,25 @@ impl Side {
         assert_eq!(key, self.key);
         node.restore_journal(held.checkpoint.as_ref(), held.records)
             .unwrap();
-        if let Some(key) = selector {
+        if had_request {
+            let reader = node.introduction_reader(&self.key).unwrap();
+            let mut after = None;
+            let mut found = Vec::new();
+            loop {
+                let page = journal
+                    .introduction_page(&reader, after.as_ref())
+                    .unwrap()
+                    .unwrap();
+                found.extend(page.records);
+                after = page.next;
+                if after.is_none() {
+                    break;
+                }
+            }
+            let [IntroductionRecord::Recipient(request)] = found.as_slice() else {
+                panic!("expected exactly one local request");
+            };
+            let key = request.journal_key();
             let row = journal.private(&key).unwrap().unwrap();
             let mut wrong = key;
             wrong[0] ^= 1;

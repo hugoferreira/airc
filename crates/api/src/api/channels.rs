@@ -88,7 +88,7 @@ pub struct ApprovedJoin {
     pub join_stage: Option<JoinStage>,
 }
 
-/// Public keys verified against a compact contact token.
+/// Verified public keys from a compact contact or completed introduction.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct CompactContactResolved {
     /// The full contact token for membership and direct messaging.

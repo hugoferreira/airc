@@ -109,6 +109,15 @@ pub struct Contents {
     pub records: Vec<Vec<u8>>,
 }
 
+/// A candidate from a bounded private-state scan.
+pub struct PrivateRow<const WIDTH: usize> {
+    /// Opaque key, also the exclusive cursor for the next page.
+    pub key: [u8; WIDTH],
+    /// Absent when the value exceeds the scan budget. The row still
+    /// exists and counts toward the page limit.
+    pub value: Option<Vec<u8>>,
+}
+
 /// A change a checkpoint makes to one row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change<'a> {
@@ -652,6 +661,39 @@ impl Log {
         }
         .map_err(sqlite)?;
         Ok(changed == 1)
+    }
+
+    /// Read at most `limit` rows with nonempty private keys of this
+    /// width, in byte order strictly after the optional cursor. Oversized
+    /// values stay on disk. Each call observes its own snapshot. Restart
+    /// from the beginning to see concurrent inserts behind the cursor.
+    pub fn private_page<const WIDTH: usize>(
+        &self,
+        after: Option<&[u8; WIDTH]>,
+        limit: u16,
+        max_bytes: u32,
+    ) -> Result<Vec<PrivateRow<WIDTH>>, Error> {
+        let sqlite = sqlite_at(&self.path);
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT key, CASE WHEN length(value) <= ?4 THEN value END
+             FROM private_state WHERE key > ?1 AND length(key) = ?2
+             ORDER BY key LIMIT ?3",
+            )
+            .map_err(sqlite)?;
+        let lower = after.map_or(&[][..], |key| &key[..]);
+        let width = i64::try_from(WIDTH).unwrap_or(i64::MAX);
+        statement
+            .query_map(rusqlite::params![lower, width, limit, max_bytes], |row| {
+                Ok(PrivateRow {
+                    key: row.get(0)?,
+                    value: row.get(1)?,
+                })
+            })
+            .map_err(sqlite)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(sqlite)
     }
 
     /// Replaces the checkpoint value, applies `changes` to its rows in

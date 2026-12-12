@@ -88,3 +88,11 @@ Feature: Private state alongside journal records
       When the caller attempts a guarded retry
       Then the conditional write is stale
       And the log gives the private state "pending"
+
+  Rule: A page lists private keys of one width in byte order
+
+    Scenario: Continue a page from an exclusive key after a restart
+      Given the caller opens a new log
+      When the caller saves private keys of different widths out of order
+      And the caller opens the log again
+      Then two private keys fit the first page and one remains on the next

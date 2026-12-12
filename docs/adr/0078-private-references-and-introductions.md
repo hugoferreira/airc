@@ -11,8 +11,9 @@ The [detached verifier](../../crates/proto/src/introduction.rs) checks
 signed decisions for a generic introduction. The [coordinator](../../crates/node/src/node/introduction.rs)
 commits both approvals through the journal. Recipients save decisions
 and retry contact exchange locally. The daemon library can provision
-an independent private participant. Live introduction delivery and the
-desktop workflow remain open.
+an independent private participant and install its first contact.
+The private participant can read that contact through the API, CLI and
+MCP. Live introduction delivery and the desktop workflow remain open.
 
 ## Context
 
@@ -230,7 +231,7 @@ request after approval withdraws that approval until commitment.
 
 A signing hold allows a signed refusal and prevents issuing either
 request or binding. Expiry closes delivery and preserves evidence of
-commitment. This covers restart with the same journal and retry key.
+commitment. The same journal can recover the exchange after a restart.
 Replacing the whole database with an earlier copy can still lose a
 terminal decision. The daemon needs recovery and revalidation across
 peers before it may release a contact.
@@ -263,11 +264,29 @@ the peer contact and saves it before local handoff. A local retry can
 recover the contact and the intended local identity without another
 incoming packet. Neither side may resume delivery after observing expiry.
 
-This covers a restart with the opaque selector. The daemon must still
-discover pending rows, authenticate the routes used for introductions
-and handle rollback of the entire coordinator
-journal. A fresh challenge detects an old response. It cannot establish
-that a responding coordinator has the latest database.
+### Discovering saved introductions
+
+On restart the [journal](../../crates/runtime/src/journal.rs) can recover
+both kinds of record with just the local identity. It scans private keys
+of the selector width in byte order, sixteen at a time. SQLite leaves
+values over 256 KiB on disk. Both write paths enforce the same limit.
+The reader authenticates each candidate under separate coordinator and
+recipient keys, including the selector as associated data. It needs
+neither a plaintext index nor the initial retry key. Even an empty page
+can have a continuation. Keep the cursor local and rescan from the start
+for concurrent inserts behind the cursor.
+
+Discovery returns local handles for both open and closed exchanges.
+It gives no permission to display a pending request, sign a decision or
+release a contact. Check current status and blocks before presentation.
+Every action reads the row again. A recovered handle cannot start an
+exchange or recreate a missing row. Unauthenticated rows yield no
+handle. Opening a known damaged record directly still fails.
+
+The daemon must still expose current requests to clients, authenticate
+routes and handle rollback of the entire coordinator journal. A fresh
+challenge detects an old response. It cannot establish that a responding
+coordinator has the latest database.
 
 ### Private identity provisioning
 
@@ -288,15 +307,26 @@ a profile card, contacts or delegation, reopening fails. An interruption
 between creating the directory and committing the reservation can leave
 an unreferenced directory. Preserve those keys for recovery.
 
-Before the first launch the caller can reopen the local participant and
-recover the verified peer contact from the primary journal using the
-recipient, row selector, private root and passphrase. After handoff the
-private daemon runs and backs up its own state independently. The primary
-backup does not include the private directory. Once the private journal
-exists, the pre-launch recovery path refuses to reopen it. The daemon
-still needs to save the peer contact durably and acknowledge that handoff
-so a crash during first launch can be retried. Client controls for choosing,
-unlocking and managing these directories remain open.
+Before the first launch the installer reopens the reservation with the
+recipient, row selector, private root and passphrase. It verifies the
+completed delivery and the reserved identity, then seals the peer contact
+under a key derived from the private signing secret. The associated data
+binds the private identity, KEM key, transport and endpoint. The private
+journal contains no request, introducer or primary identity.
+
+The installer builds the first journal in a temporary directory under the
+private root. It publishes a complete SQLite snapshot without replacing
+an existing file and reads back the authenticated contact before returning
+the directory. A retry checks for the same contact. It cannot sign for an
+already started identity or overwrite a journal. An interruption before
+publication can leave a staging directory outside the private directory.
+Each daemon needs its own backup.
+
+The private daemon's primary connection can read the [introduced contact](../daemon.md#private-identities-for-introductions).
+The full token contains the peer's signing and encryption keys. The
+endpoint claim expires with the exchange and is omitted from the result.
+Controls for choosing, unlocking and managing private identities remain
+open.
 
 ## Verification
 
@@ -305,7 +335,10 @@ exercise conditional writes, both missing trust choices, a competing
 withdrawal, expiry followed by clock reversal, failed commits, restart,
 checkpoint and compaction. They check the database and WAL for the
 two recipient keys and the first nonce. They use local signed fixtures
-and perform no delivery.
+and perform no delivery. A shared journal case loses both handles,
+skips a page of copied records and recovers only the rows for the
+acting identity. Removing a declined recipient row after discovery
+initially recreated it as pending. Both roles now refuse missing rows.
 
 [Recipient scenarios](../../crates/runtime/tests/features/journal/recording/recipient.feature)
 cover refusal, silent dismissal, wrong trust, a shared endpoint, agent
@@ -328,12 +361,25 @@ run with `cargo xtask scenario daemon-introduction`. Four cases initially
 failed when reopening could ignore a held journal, a copied profile or
 contacts, and when the provisional identity left the daemon lock free.
 The suite also checks passphrase protection and refusal to replace a
-missing identity. The integration case uses actual key files, starts
-Bob and Cedar on independent loopback endpoints and exchanges two DMs
-through their local APIs. Both read the messages after restart. Alice
-and Charlie report an unknown channel. The fixture forwards the signed
-introduction evidence and supplies loopback addresses. The introduction
-itself still needs an authenticated network protocol.
+missing identity. The Unix socket test first reserved unusable keys.
+The daemon now rejects an oversized socket path before creating a
+directory, reopening it or installing a contact.
+
+The first handoff test failed when the caller only received a contact
+in memory. The integration case now discards Charlie’s selector, scans
+the journal and retries the install. It checks the private journal for
+plaintext signing keys, stops Cedar before the first contact lookup and
+reads the contact from a restored backup. Cedar retrieves the same token from the original journal and
+uses it for a DM reply to Bob over loopback. Both read the messages
+after restart. Alice and Charlie report an unknown channel. The fixture
+forwards the signed introduction evidence and supplies loopback addresses.
+The introduction itself still needs an authenticated network protocol.
+
+[CLI and MCP process tests](../../crates/cli/tests/mcp/introduced_contact.rs)
+seed the final encrypted row. They kill the daemon process before the
+first read and verify the recovered token after restart. They also
+exercise repeated reads, missing and damaged records and refusal over
+a helper connection.
 
 [Detached protocol cases](../../crates/proto/tests/features/introduction/consent.feature)
 exercise all production suites. Either missing trust choice, a decline,

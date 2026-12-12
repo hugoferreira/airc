@@ -398,9 +398,12 @@ A wait also reads back the ordinary message before it checks the pending request
 | Then | `Charlie cannot reopen Cedar for approval` | [Private identity](../introduction.rs) |
 | When | `Cedar's directory becomes unavailable` | [Private identity](../introduction.rs) |
 | Then | `reloading the request creates no replacement identity` | [Private identity](../introduction.rs) |
+| When | `Charlie tries to prepare Cedar under a root too long for a Unix socket` | [Private identity](../introduction.rs) |
 | When | `Charlie blocks the introducer before preparing a private identity` | [Private identity](../introduction.rs) |
 | Then | `the private identity root stays empty` | [Private identity](../introduction.rs) |
 | When | `both participants trust Alice for this request and exchange their chosen contacts` | [Private identity](../introduction.rs) |
-| When | `Charlie restarts with only the request selector and recovers the private handoff` | [Private identity](../introduction.rs) |
+| When | `Charlie restarts without the request selector and recovers the private handoff` | [Private identity](../introduction.rs) |
+| Then | `installing the contact leaves the unrelated journal untouched` | [Private identity](../introduction.rs) |
+| When | `Cedar starts and stops before anyone retrieves the peer contact` | [Private identity](../introduction.rs) |
 | Then | `Bob and Cedar exchange direct messages over loopback and recover them after restart` | [Private identity](../introduction.rs) |
 | Then | `neither Alice nor Charlie has the new direct channel` | [Private identity](../introduction.rs) |

@@ -335,11 +335,28 @@ Invalid settings stop startup.
 
 The [provisioning library](../crates/daemon/src/introduction.rs) can
 prepare an independent participant for [one introduction](adr/0078-private-references-and-introductions.md#private-identity-provisioning).
-It requires an owner-only local root and a non-empty passphrase.
+It requires an owner-only local root and a non-empty passphrase. On
+Unix the root must leave room for the directory name (32 hexadecimal
+digits) and `daemon.sock` within the socket path limit.
 The participant has its own state directory, keys, endpoint and blank
 profile. The primary directory stores the reservation in its encrypted
 recipient row. Back up each directory separately. No local API command
 starts this workflow yet.
+
+Once both recipients have consented and exchanged contacts, the
+installer writes the verified peer contact into the private identity's
+first journal before starting its daemon. It checks the stored contact
+on retry and refuses to replace an existing journal.
+
+Use `airc contact introduced` on that private daemon to read the contact.
+The local operation `contact_introduced` takes no arguments and returns
+`identity` and `contact` as strings. Text and `--plain` print the full
+contact token. `--json` includes both fields. `--quiet` checks availability.
+The command makes no connection, sends no message and can be repeated.
+It omits the time-limited endpoint claim. Obtain a current peer address
+separately before sending a DM. A missing contact returns `not_found`,
+an unreadable or unverifiable record returns `internal`, and helpers get
+`sub_identity`. Each exits with status 1.
 
 ## Delegated identities
 
@@ -1457,7 +1474,7 @@ printf '%s\n' '{"text":"one"}' '{"text":"two","idem":"000102030405060708090a0b0c
 | `history_purge_pending` | Backup admission found pending channel or invitation reclamation | Yes, after reclamation |
 | `backup_pending` | A running backup found a local update awaiting journal commit | Yes |
 | `peer_pin_conflict` | The full invitation's peer authentication key conflicts with the inviter's pinned key | Verify the inviter's key through a trusted route before changing the pin |
-| `not_found` | No matching entry, sub-channel, task, card, avatar, contract, arbiter, or lease request | Historical lookup can be retried |
+| `not_found` | No matching entry, introduced contact, sub-channel, task, card, avatar, contract, arbiter, or lease request | Historical lookup can be retried |
 | `ignored` | The acting identity's private filter hides the requested message | Use `message fetch --include-ignored` to read it, or remove the ignore |
 | `not_synced` | The channel has not arrived far enough to write to | Yes |
 | `no_key` | No key fits the current membership yet. An operator or admin can create one. For `channel direct` and a first direct message without a contact token, the other identity's group KEM key needs confirmation | Yes |

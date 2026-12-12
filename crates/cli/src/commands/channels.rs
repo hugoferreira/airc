@@ -515,6 +515,7 @@ fn guide(command: ChannelGuideCommand, session: &Session) -> Result<Output, Fail
 
 pub(super) fn contact(command: ContactCommand, session: &Session) -> Result<Output, Failure> {
     let value = match command {
+        ContactCommand::Introduced => session.call(Request::ContactIntroduced)?,
         ContactCommand::Issue { ttl } => session.call(Request::ContactIssue {
             ttl_ms: ttl.saturating_mul(1000),
         })?,

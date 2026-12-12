@@ -13,6 +13,8 @@ mod common;
 mod group_administration;
 #[path = "mcp/inbox_resources.rs"]
 mod inbox_resources;
+#[path = "mcp/introduced_contact.rs"]
+mod introduced_contact;
 #[path = "mcp/invitation_approvals.rs"]
 mod invitation_approvals;
 use common::process::LineProcess;
@@ -760,6 +762,7 @@ fn the_server_follows_the_protocol() {
             "join_resume",
             "join_cancel",
             "request_keys",
+            "introduced_contact",
             "resolve_contact",
             "grant",
             "revoke",

@@ -253,6 +253,17 @@ impl Party {
         }
     }
 
+    /// Kill the fixture process without requesting a graceful shutdown.
+    pub fn crash(&mut self) {
+        let mut daemon = self.daemon.take().expect("a daemon was started");
+        daemon.start_kill().unwrap();
+        assert!(
+            !process::wait_for_child(&mut daemon, WAIT)
+                .unwrap()
+                .success()
+        );
+    }
+
     /// Restart the loopback daemon with the same state directory.
     pub fn restart(&mut self) {
         self.stop();

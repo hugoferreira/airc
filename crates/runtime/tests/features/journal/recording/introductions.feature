@@ -94,3 +94,9 @@ Feature: Durable coordination of a private introduction
     Then the exchange remains committed with delivery closed
     When Alice checkpoints, compacts and restarts at 50 ms
     Then the exchange remains committed with delivery closed
+
+  Scenario: A restart loses both local handles in a shared journal
+    Given the same journal holds Charlie's request behind a page of unrelated rows
+    When both participants lose their handles and reopen the journal
+    Then Charlie can find only the request and Alice only the exchange
+    And neither saved handle can recreate a missing row

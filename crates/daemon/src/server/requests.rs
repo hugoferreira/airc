@@ -110,6 +110,7 @@ requests! {
     ChannelJoinStage => [Daemon] handle_join_approval;
     ChannelJoinApproved => [Daemon, local] handle_join_approval;
     ChannelInviteCompact { channel } => [DaemonChannel(channel), local] handle_compact.await;
+    ContactIntroduced => [Daemon] handle_daemon.await;
     ContactIssue => [Daemon, local] handle_compact.await;
     ContactResolve => [Daemon, local] handle_compact.await;
     ContactStage => [Daemon, local] handle_compact.await;
@@ -465,6 +466,29 @@ impl Shared {
     /// Answers the requests about the daemon itself.
     async fn handle_daemon(self: &Arc<Self>, request: Request) -> Result<Value, api::Error> {
         match request {
+            Request::ContactIntroduced => {
+                let core = self.core();
+                let key = core
+                    .node
+                    .private_contact_selector(&self.main)
+                    .map_err(super::node_error)?;
+                let row = core
+                    .journal
+                    .private(&key)
+                    .map_err(|_| api::Error::internal("cannot read the private contact"))?
+                    .ok_or_else(|| {
+                        api::Error::new("not_found", "no introduced contact for this identity")
+                    })?;
+                let peer = core
+                    .node
+                    .open_private_contact(&self.main, &row)
+                    .map_err(|_| api::Error::internal("cannot verify the private contact"))?;
+                // This is a saved contact, not a current transport binding.
+                result(api::CompactContactResolved {
+                    contact: text::contact(&peer.route.identity, &peer.kem_key, &[]),
+                    identity: text::identity(&peer.route.identity),
+                })
+            }
             Request::Status => self.status(),
             Request::Stop => Ok(json!({})),
             Request::DaemonBackup { to } => self.backup_to(to.into_absolute_path()?).await,

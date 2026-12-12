@@ -9,7 +9,7 @@ use airc_api::{
 use airc_crypto::{OsEntropy, PublicKey, Registry};
 use airc_daemon::{
     introduction::{
-        PrivateParticipant, ProvisionError, provision_private_identity, recover_private_handoff,
+        PrivateParticipant, ProvisionError, install_private_handoff, provision_private_identity,
     },
     state::{Journal, Keys, Paths, Profile},
 };
@@ -17,8 +17,8 @@ use airc_net::iroh::endpoint_of;
 use airc_node::{
     Node,
     introduction::{
-        Action, ContactChoice, Introduction, Progress, RecipientRequest, Response,
-        ResponseStatus as Status,
+        Action, ContactChoice, Introduction, IntroductionRecord, Progress, RecipientRequest,
+        Response, ResponseStatus as Status,
     },
 };
 use airc_proto::{
@@ -147,7 +147,7 @@ struct Scenario {
     trial: Option<Box<Trial>>,
     private: Option<Box<PrivateParticipant>>,
     to_cedar: Option<Contact>,
-    handoff: Option<(Paths, Contact)>,
+    handoff: Option<Paths>,
     channel: Option<String>,
     root: PathBuf,
     directory: tempfile::TempDir,
@@ -423,6 +423,21 @@ fn no_replacement(s: &mut Scenario) {
     );
 }
 
+#[when("Charlie tries to prepare Cedar under a root too long for a Unix socket")]
+fn long_root(s: &mut Scenario) {
+    s.root.push("x".repeat(110));
+    airc_state::create_state_dir(&s.root).unwrap();
+    assert!(
+        s.provision(&passphrase()).is_err(),
+        "accepted a directory without a usable socket path"
+    );
+    let t = s.trial.as_mut().unwrap();
+    assert!(matches!(
+        t.charlie.respond(&t.first, Response::PrivateIdentity),
+        Status::Waiting
+    ));
+}
+
 #[when("Charlie blocks the introducer before preparing a private identity")]
 fn block(s: &mut Scenario) {
     let t = s.trial.as_mut().unwrap();
@@ -482,30 +497,118 @@ fn exchange(s: &mut Scenario) {
     s.to_cedar = Some(*to_cedar);
 }
 
-#[when("Charlie restarts with only the request selector and recovers the private handoff")]
+#[when("Charlie restarts without the request selector and recovers the private handoff")]
 fn handoff(s: &mut Scenario) {
     drop(s.private.take());
-    let selector = s.trial.take().unwrap().first.journal_key();
+    drop(s.trial.take());
     let mut primary = Party::open(s.paths("charlie"));
-    let (cedar, peer) = recover_private_handoff(
-        &mut primary.journal,
-        &mut primary.node,
-        &primary.key,
-        &selector,
-        &s.root,
-        &passphrase(),
-        now_ms(),
-    )
-    .unwrap();
+    let reader = primary.node.introduction_reader(&primary.key).unwrap();
+    let page = primary
+        .journal
+        .introduction_page(&reader, None)
+        .unwrap()
+        .unwrap();
+    let [IntroductionRecord::Recipient(request)] = page.records.as_slice() else {
+        panic!("expected one discovered request");
+    };
+    let selector = request.journal_key();
+    let mut install = || {
+        install_private_handoff(
+            &mut primary.journal,
+            &mut primary.node,
+            &primary.key,
+            &selector,
+            &s.root,
+            &passphrase(),
+            now_ms(),
+        )
+    };
+    let cedar = install().unwrap();
     assert_eq!(
-        cedar.identity(),
-        &s.to_cedar.as_ref().unwrap().route.identity
+        Keys::public(&cedar).unwrap().identity,
+        s.to_cedar.as_ref().unwrap().route.identity
     );
+    assert!(
+        cedar.journal().exists(),
+        "the peer contact must survive first launch"
+    );
+    let image = fs::read(cedar.journal()).unwrap();
+    for name in ["alice", "bob", "charlie"] {
+        let key = Keys::public(&s.paths(name)).unwrap().identity;
+        assert!(
+            !image
+                .windows(key.bytes.len())
+                .any(|bytes| bytes == &key.bytes[..])
+        );
+    }
+    // Simulate a lost acknowledgement. Read back the existing journal,
+    // never issuing another provisional signer or replacing the bytes.
+    assert_eq!(install().unwrap().dir, cedar.dir);
+    assert_eq!(fs::read(cedar.journal()).unwrap(), image);
+    let row = primary.journal.private(&selector).unwrap().unwrap();
+    let request = primary
+        .node
+        .recover_introduction_request(&primary.key, &selector, &row)
+        .unwrap();
+    assert!(matches!(
+        provision_private_identity(
+            &mut primary.journal,
+            &mut primary.node,
+            &request,
+            &s.root,
+            &passphrase(),
+            now_ms()
+        ),
+        Err(ProvisionError::Identity)
+    ));
+    s.handoff = Some(cedar);
+}
+
+#[then("installing the contact leaves the unrelated journal untouched")]
+fn refused_install(s: &mut Scenario) {
+    let t = s.trial.as_mut().unwrap();
+    let paths = s.private.take().unwrap().paths().clone();
+    drop(Journal::open(&paths).unwrap());
+    let image = fs::read(paths.journal()).unwrap();
+    assert!(matches!(
+        install_private_handoff(
+            &mut t.charlie.journal,
+            &mut t.charlie.node,
+            &t.charlie.key,
+            &t.first.journal_key(),
+            &s.root,
+            &passphrase(),
+            now_ms()
+        ),
+        Err(ProvisionError::Identity)
+    ));
+    assert_eq!(fs::read(paths.journal()).unwrap(), image);
+}
+
+#[when("Cedar starts and stops before anyone retrieves the peer contact")]
+async fn interrupt(s: &mut Scenario) {
+    let cedar = s.handoff.as_ref().unwrap();
+    let c = Daemon::start_with(airc_daemon::Options {
+        passphrase: Some(passphrase()),
+        ..options(cedar)
+    })
+    .await;
+    c.stop().await;
+    let backup = s.paths("recovered");
+    airc_daemon::backup(cedar, &backup.dir).unwrap();
+    let restored = Daemon::start_with(airc_daemon::Options {
+        passphrase: Some(passphrase()),
+        ..options(&backup)
+    })
+    .await;
+    let result = restored.call(json!({"op":"contact_introduced"})).await;
+    let bob = Keys::public(&s.paths("bob")).unwrap();
     assert_eq!(
-        peer.route.identity,
-        Keys::public(&s.paths("bob")).unwrap().identity
+        result,
+        json!({"identity":text::identity(&bob.identity),
+        "contact":text::contact(&bob.identity,&bob.kem,&[])})
     );
-    s.handoff = Some((cedar.paths().clone(), peer));
+    restored.stop().await;
 }
 
 async fn connect(from: &Daemon, to: &Daemon, contact: &Contact) -> String {
@@ -553,7 +656,7 @@ async fn send(from: &Daemon, to: &Daemon, contact: String, message: &str) -> Str
 
 #[then("Bob and Cedar exchange direct messages over loopback and recover them after restart")]
 async fn loopback(s: &mut Scenario) {
-    let (cedar, to_bob) = s.handoff.take().unwrap();
+    let cedar = s.handoff.take().unwrap();
     let bob = s.paths("bob");
     let to_cedar = s.to_cedar.take().unwrap();
     let private_options = || airc_daemon::Options {
@@ -563,7 +666,14 @@ async fn loopback(s: &mut Scenario) {
     let b = Daemon::start(&bob).await;
     let c = Daemon::start_with(private_options()).await;
     let first = connect(&b, &c, &to_cedar).await;
-    let second = connect(&c, &b, &to_bob).await;
+    let introduced = c.call(json!({"op":"contact_introduced"})).await;
+    let status = b.status().await;
+    assert_eq!(
+        introduced,
+        json!({"contact":status.contact, "identity":status.identity})
+    );
+    let second = introduced["contact"].as_str().unwrap().to_owned();
+    c.call(json!({"op":"peer_add","addr":status.addr})).await;
     let channel = send(&b, &c, first, "hello Cedar").await;
     assert_eq!(channel, send(&c, &b, second, "hello Bob").await);
     c.stop().await;
@@ -590,6 +700,11 @@ async fn loopback(s: &mut Scenario) {
 async fn no_access(s: &mut Scenario) {
     for name in ["alice", "charlie"] {
         let daemon = Daemon::start(&s.paths(name)).await;
+        let missing = daemon
+            .try_call(json!({"op":"contact_introduced"}))
+            .await
+            .unwrap_err();
+        assert!(matches!(missing,airc_api::client::Error::Api(e) if e.code=="not_found"));
         let error = daemon
             .try_call(json!({"op":"message_read","channel":s.channel.as_ref().unwrap()}))
             .await
