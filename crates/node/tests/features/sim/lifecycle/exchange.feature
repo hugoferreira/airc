@@ -93,3 +93,7 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     Scenario: An older claim that arrives last does not shorten the lifetime of a newer claim
       When Alice receives Ben's deletion claims in reverse order
       Then Alice has a deletion claim from Ben until one minute after the latest issue time
+
+    Scenario: A newer claim that arrives last extends the lifetime to its own expiry
+      When Alice receives Ben's deletion claims in issue order
+      Then Alice has a deletion claim from Ben until one minute after the latest issue time

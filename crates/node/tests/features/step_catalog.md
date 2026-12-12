@@ -129,7 +129,7 @@ remains a separate step.
 | Then | `^(\w+) has (a\|no) deletion claim from (\w+)( until one minute after the latest issue time)?$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) completes local purge and sends a deletion claim to (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) sends (\w+) a signed deletion claim (for another proof\|for another endpoint\|from the future\|that has expired)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
-| When | `^(\w+) receives (\w+)'s deletion (claim twice\|claims in reverse order)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| When | `^(\w+) receives (\w+)'s deletion (claim twice\|claims in issue order\|claims in reverse order)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) records received lifecycle evidence$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) prepares receipt of "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `the prepared receipt is replayed after commit` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |

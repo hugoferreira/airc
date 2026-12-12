@@ -1049,7 +1049,9 @@ fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: St
     node.handle(&airc_net::Datagram { from, to, bytes }, now);
 }
 
-#[when(regex = r"^(\w+) receives (\w+)'s deletion (claim twice|claims in reverse order)$")]
+#[when(
+    regex = r"^(\w+) receives (\w+)'s deletion (claim twice|claims in issue order|claims in reverse order)$"
+)]
 fn deliver_claims(s: &mut Scenario, receiver: String, sender: String, order: String) {
     let c = s.channel();
     let (from, signer) = &c.participants[&sender];
@@ -1071,9 +1073,14 @@ fn deliver_claims(s: &mut Scenario, receiver: String, sender: String, order: Str
         take_claim(node)
     };
     let issued = c.world.now_ms;
-    c.world.node(to).handle(&latest, issued);
-    // The original must still be valid when it arrives last.
+    let (first, second) = if order == "claims in issue order" {
+        (original, latest)
+    } else {
+        (latest, original)
+    };
+    c.world.node(to).handle(&first, issued);
+    // Keep both claims valid through the second delivery.
     c.world.advance_to(issued + 1);
-    c.world.node(to).handle(&original, issued + 1);
+    c.world.node(to).handle(&second, issued + 1);
     s.lifecycle.latest_claim_ms = Some(issued);
 }
