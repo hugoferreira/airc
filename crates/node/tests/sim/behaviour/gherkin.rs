@@ -75,6 +75,14 @@ impl Scenario {
         self.channel.as_mut().expect("create a channel first")
     }
 
+    fn replica_peer(&self, actor: &str) -> &PeerId {
+        if actor.is_empty() {
+            self.mailbox.as_ref().expect("authorize a mailbox first")
+        } else {
+            &self.channel.as_ref().unwrap().participants[actor].0
+        }
+    }
+
     fn thread_root_label(&self, message: String, thread: &str) -> String {
         if thread.is_empty() {
             return message;
@@ -247,16 +255,14 @@ fn authorize_mailbox(s: &mut Scenario, actor: String) {
 }
 
 #[then(
-    regex = r#"^the (?:mailbox|replica for (\w+)) (?:holds (the header and body|only the header) of|does not hold) "([^"]+)"$"#
+    regex = r#"^the (?:mailbox|replica for (\w+)) (?:holds (the header and body|only the header) of|does not hold|cannot export) "([^"]+)"$"#
 )]
 fn entry_parts(s: &mut Scenario, replica: String, parts: String, message: String) {
-    let (peer, replica) = if replica.is_empty() {
-        (
-            s.mailbox.clone().expect("authorize a mailbox first"),
-            "mailbox".to_owned(),
-        )
+    let peer = s.replica_peer(&replica).clone();
+    let replica = if replica.is_empty() {
+        "mailbox"
     } else {
-        (s.channel().participants[&replica].0.clone(), replica)
+        &replica
     };
     let expected = match parts.as_str() {
         "" => EntryParts::Absent,
@@ -265,7 +271,7 @@ fn entry_parts(s: &mut Scenario, replica: String, parts: String, message: String
         _ => unreachable!("parts restricted by the step pattern"),
     };
     s.channel()
-        .check_entry_parts(&peer, &replica, &message, expected);
+        .check_entry_parts(&peer, replica, &message, expected);
 }
 
 #[then("the replicas hold these parts of the messages:")]

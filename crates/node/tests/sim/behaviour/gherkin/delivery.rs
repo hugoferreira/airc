@@ -70,6 +70,18 @@ fn online(s: &mut Scenario, actor: String) {
     );
 }
 
+#[when("the mailbox restarts from the checkpoint")]
+fn restart_mailbox(s: &mut Scenario) {
+    let peer = s.mailbox.as_ref().unwrap();
+    let world = &mut s.channel.as_mut().unwrap().world;
+    let checkpoint = world.node(peer).checkpoint().unwrap();
+    let (id, mut node) = mailbox::mailbox_with_registry("mailbox", world.registry.clone());
+    assert_eq!(&id, peer);
+    node.restore_checkpoint(&checkpoint).unwrap();
+    node.restored();
+    world.nodes.insert(id, node);
+}
+
 #[when(regex = r"^(\w+) restarts from the (journal|checkpoint)$")]
 fn restart(s: &mut Scenario, actor: String, source: String) {
     let c = s.channel();

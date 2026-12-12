@@ -374,10 +374,11 @@ fn package_lifecycle(s: &mut Scenario, include_history: String, label: String) {
     example.portable = Some(bytes);
 }
 
-#[when(regex = r"^(\w+) records received lifecycle evidence$")]
+#[when(regex = r"^(?:(\w+)|the mailbox) records received lifecycle evidence$")]
 fn record_lifecycle_evidence(s: &mut Scenario, actor: String) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel();
-    let node = c.world.node(&c.participants[&actor].0);
+    let node = c.world.node(&peer);
     while let Some((channel, proof)) = node.take_lifecycle_candidate() {
         let receipt = node.prepare_lifecycle_receipt(&channel, &proof).unwrap();
         receipt.authority.unwrap();
@@ -528,7 +529,7 @@ fn receipt_repeat(s: &mut Scenario) {
 }
 
 #[then(
-    regex = r#"^the replica for (\w+) (holds no selected lifecycle proof|selects "([^"]+)"|awaits history for "([^"]+)"|holds no pending archive)$"#
+    regex = r#"^the (?:replica for (\w+)|mailbox) (holds no selected lifecycle proof|selects "([^"]+)"|awaits history for "([^"]+)"|holds no pending archive)$"#
 )]
 fn received_decision(
     s: &mut Scenario,
@@ -537,8 +538,9 @@ fn received_decision(
     selected: String,
     pending: String,
 ) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel.as_mut().unwrap();
-    let node = c.world.node(&c.participants[&actor].0);
+    let node = c.world.node(&peer);
     if result == "holds no pending archive" || !pending.is_empty() {
         let expected = (!pending.is_empty()).then(|| s.lifecycle.proofs[&pending].as_slice());
         assert_eq!(node.pending_lifecycle_archive(&c.id), expected);
@@ -549,9 +551,10 @@ fn received_decision(
 }
 
 #[then(
-    regex = r#"^the replica for (\w+) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$"#
+    regex = r#"^the (?:replica for (\w+)|mailbox) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$"#
 )]
 fn lowest_archive(s: &mut Scenario, actor: String, a: String, b: String) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel.as_mut().unwrap();
     let choices = [&s.lifecycle.proofs[&a], &s.lifecycle.proofs[&b]];
     let expected = choices
@@ -565,11 +568,32 @@ fn lowest_archive(s: &mut Scenario, actor: String, a: String, b: String) {
         })
         .unwrap();
     assert_eq!(
-        c.world
-            .node(&c.participants[&actor].0)
-            .lifecycle_proof(&c.id),
+        c.world.node(&peer).lifecycle_proof(&c.id),
         Some(expected.as_slice())
     );
+}
+
+#[then(regex = r#"^(\w+) reads "([^"]+)" exactly when "([^"]+)" is selected$"#)]
+fn archive_read(s: &mut Scenario, actor: String, message: String, archive: String) {
+    let c = s.channel.as_mut().unwrap();
+    let (peer, identity) = &c.participants[&actor];
+    let node = c.world.node(peer);
+    let selected = node.lifecycle_proof(&c.id).expect("a selected archive");
+    let expected = selected == s.lifecycle.proofs[&archive];
+    if expected {
+        c.check_text(&actor, &message, &message);
+    } else {
+        assert!(item(&mut c.world, peer, identity, &c.id, &c.messages[&message]).is_none());
+    }
+}
+
+#[when(regex = r"^(?:(\w+)|the mailbox) purges retired history$")]
+fn purge_history(s: &mut Scenario, actor: String) {
+    let peer = s.replica_peer(&actor).clone();
+    let node = s.channel().world.node(&peer);
+    assert!(node.has_retired_history());
+    node.purge_retired_history();
+    assert!(!node.has_retired_history());
 }
 
 #[given("the earlier detached lifecycle transfers are set aside")]

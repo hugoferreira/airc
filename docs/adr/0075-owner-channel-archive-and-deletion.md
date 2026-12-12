@@ -494,6 +494,17 @@ backfill acknowledgement and checkpoint promotion. The Runtime journal
 test reopens a keyless mailbox and verifies that it delivers the deletion
 with the owner offline in the in-memory transport.
 
+In five [partition scenarios](../../crates/node/tests/features/sim/lifecycle/partition.feature),
+a member and a keyless mailbox held different proofs when the owner
+went offline. After reconnection both selected the portable archive with
+the lower statement commitment or the deletion, whichever side held it.
+The deletion holder purged retired history and restarted before
+reconnection. Both selections survived checkpoint replay. A member
+with a heads-only archive kept that boundary until it fetched the
+missing history for a portable archive from the mailbox after restart.
+These checks use in-memory transport and node checkpoints.
+Run `cargo xtask scenario node lifecycle_partition` to repeat them.
+
 The [sponsored mailbox process test](../../crates/cli/tests/cli/mailbox.rs)
 passed on loopback with required peer authentication. The writer
 registered the mailbox and went offline. After local purge the owner
@@ -794,8 +805,7 @@ Verify these cases before release.
   observer replacement before and after the lifecycle proof. Check that
   accepted decisions persist and that a renewed proof brings other
   replicas to the same decision without changing the archive boundary.
-- In the node and mailbox, exercise competing archives and archive versus
-  delete after a partition. Check archive cuts with never-fetched positions,
+- Check archive cuts with never-fetched positions,
   pruned bodies with retained structural records, cross-author exclusions,
   and late entries. Apply deletion before and after cutover verification,
   preserve verified succession, and report an unverifiable late cutover.
