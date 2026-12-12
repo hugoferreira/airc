@@ -38,6 +38,7 @@ impl EntryState<Signed<Envelope>, Envelope> {
             ));
         }
         Ok(Entry {
+            arrival: usize::MAX,
             signed,
             envelope: Arc::new(envelope),
             arrived_ms,
@@ -143,6 +144,15 @@ pub(super) mod entries {
 }
 
 impl Channel {
+    /// Checkpoint rows can arrive in any order, including inside a version 3 snapshot.
+    pub(crate) fn restore_arrival_order(&mut self) {
+        for (index, id) in self.order.iter().enumerate() {
+            if let Some(entry) = self.entries.get_mut(id) {
+                entry.arrival = index;
+            }
+        }
+    }
+
     /// Rows of every held entry, or of those not yet saved.
     pub(crate) fn rows(&self, all: bool) -> airc_proto::Result<Vec<(Vec<u8>, Vec<u8>)>> {
         let row = |(id, entry): (&MsgId, &Entry)| Ok((row_key(id)?, row_value(entry)?));

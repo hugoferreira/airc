@@ -372,7 +372,11 @@ When syntax highlighting is ready, the affected body layout is rebuilt.
 The existing image textures and preview measurements remain available as rows
 move through the viewport.
 Egui's eased scroll animation drives jumps and its smoothed scroll input
-drives wheel scrolling.
+drives wheel scrolling. Trackpad overscroll and momentum retain their
+bounce. When the timeline sets an explicit offset to open a page, follow
+the end or correct a row's position, it suppresses bounce for that frame.
+Otherwise egui can spring back towards the previous page's bounds and
+keep requesting frames after the new page is in place.
 
 A view at the end of a stream stays at the end when entries arrive. Before it
 draws a new page, the client measures the rows the end shows and places the
@@ -433,6 +437,10 @@ polling.
 
 - Without a change, workers refresh the workspace every 15 seconds and
   other views every 30 seconds to pick up time-dependent changes.
+- The workspace ignores the local API connection count and the number
+  of times each version or suite warning has been observed. Repeating a
+  warning leaves the timeline alone. A change to the warning or affected
+  peers still refreshes the window. The daemon reports the full counts.
 - When the window is minimized or occluded, only unread Activity stays
   active for [notifications](gui.md#notifications). Other watches resume
   and refresh when the window becomes visible.

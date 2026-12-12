@@ -608,6 +608,66 @@ fn the_newest_message_counts_as_below_once_all_of_it_left_the_view() {
 }
 
 #[test]
+fn pinning_new_rows_does_not_start_a_bounce_but_trackpad_scrolling_does() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut timeline = Timeline::default();
+    timeline.accept(fixture(20));
+    for i in 0..5 {
+        draw(&ctx, &mut timeline, i, 0.0, None);
+    }
+    timeline.accept(fixture(40));
+    let button = |pressed| Event::PointerButton {
+        pos: pos2(2.0, 2.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    draw_input(&ctx, &mut timeline, 5, vec![button(true)], None);
+    assert_eq!(timeline.state.unwrap().velocity().y, 0.0);
+    timeline.accept(fixture(60));
+    draw_input(&ctx, &mut timeline, 6, vec![button(false)], None);
+    let pinned = timeline.state.unwrap();
+    assert!(timeline.at_end);
+    assert_eq!(pinned.velocity().y, 0.0);
+    assert_eq!(pinned.overscroll().y, 0.0);
+
+    let trackpad = |phase, delta| Event::MouseWheel {
+        source: egui::MouseWheelSource::Trackpad,
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, delta),
+        phase,
+        modifiers: Modifiers::NONE,
+    };
+    draw_input(
+        &ctx,
+        &mut timeline,
+        7,
+        vec![
+            Event::PointerMoved(pos2(300.0, 300.0)),
+            trackpad(egui::TouchPhase::Start, 0.0),
+            trackpad(egui::TouchPhase::Move, -80.0),
+        ],
+        None,
+    );
+    assert!(timeline.state.unwrap().overscroll().y > 0.0);
+    draw_input(
+        &ctx,
+        &mut timeline,
+        8,
+        vec![trackpad(egui::TouchPhase::End, 0.0)],
+        None,
+    );
+    for i in 9..70 {
+        draw(&ctx, &mut timeline, i, 0.0, None);
+    }
+    let settled = timeline.state.unwrap();
+    assert_eq!(settled.overscroll().y, 0.0);
+    assert_eq!(settled.velocity().y, 0.0);
+    assert!(timeline.at_end);
+}
+
+#[test]
 fn opening_and_repainting_a_stream_only_builds_nearby_rows() {
     let ctx = Context::default();
     theme::install(&ctx);

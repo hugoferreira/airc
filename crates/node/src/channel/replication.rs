@@ -170,7 +170,6 @@ impl Channel {
             .collect();
         PeerLogs {
             theirs,
-            have,
             disputed,
             reported,
             bare,
@@ -182,27 +181,21 @@ impl Channel {
     /// position that `peer` does not report as held, and that is not one
     /// of its bare positions unless this replica holds its body: the only
     /// case in which [`Channel::missing_for`] can find anything without a
-    /// disputed head. Exact for well-formed summaries; ranges out of order
-    /// only make it answer true.
+    /// disputed head.
     fn holds_more_than(&self, peer: &PeerLogs<'_>) -> bool {
         let theirs = peer.theirs;
-        // The first log `theirs` reports for each author.
-        let mut logs: BTreeMap<&PublicKey, &[(u64, u64)]> = BTreeMap::new();
-        for log in &theirs.have {
-            logs.entry(&log.author).or_insert(&log.ranges);
-        }
         self.held_ranges(peer.own_bare).any(|(author, ranges)| {
             let Some((first, last)) = theirs.window.positions(author) else {
                 return false;
             };
-            let reported = logs.get(author).copied().unwrap_or_default();
+            let reported = peer.reported_by(author);
             let bare = peer.bare_of(author);
             ranges.iter().any(|&(start, end)| {
                 let (start, end) = (start.max(first), end.min(last));
                 if start > end || covers(reported, start, end) {
                     return false;
                 }
-                if bare.is_empty() || !reported.is_sorted_by(|(_, end), (start, _)| end < start) {
+                if bare.is_empty() {
                     return true;
                 }
                 gaps(reported, start, end).into_iter().any(|(from, to)| {
@@ -268,42 +261,40 @@ impl Channel {
         }
     }
 
-    /// The IDs held at the positions inside `peer`'s page that it does not
+    /// Arrival indices of entries inside `peer`'s page that it does not
     /// report as held, or at every position of a disputed author, or `None`
-    /// when there are more than `limit` or a reported log is not ascending.
+    /// when the batch is too large or an arrival index is unavailable.
     /// A bare position of `peer` counts only where this replica holds the
     /// body.
-    fn lacking(&self, peer: &PeerLogs<'_>, limit: usize) -> Option<BTreeSet<MsgId>> {
-        let mut ids = BTreeSet::new();
+    fn lacking(&self, peer: &PeerLogs<'_>, limit: usize) -> Option<Vec<usize>> {
+        let mut arrivals = Vec::new();
         for (author, ranges) in self.held_ranges(peer.own_bare) {
             let Some((first, last)) = peer.theirs.window.positions(author) else {
                 continue;
             };
-            let reported = match peer.have.get(author) {
-                Some(theirs) if !peer.disputed.contains_key(author) => theirs.ranges.as_slice(),
-                _ => &[],
-            };
-            if !reported.is_sorted_by(|(_, end), (start, _)| end < start) {
-                return None;
-            }
+            let reported = peer.reported_by(author);
             let bare = peer.bare_of(author);
             for &(start, end) in ranges {
                 let (start, end) = (start.max(first), end.min(last));
                 for (from, to) in gaps(reported, start, end) {
                     let positions = (author.clone(), from)..=(author.clone(), to);
                     for ((_, seq), id) in self.slots.range(positions) {
-                        if contains_position(bare, *seq) && !self.entries[id].holds_body() {
+                        let entry = &self.entries[id];
+                        if contains_position(bare, *seq) && !entry.holds_body() {
                             continue;
                         }
-                        ids.insert(id.clone());
-                        if ids.len() > limit {
+                        if arrivals.len() == limit || self.order.get(entry.arrival) != Some(id) {
                             return None;
                         }
+                        arrivals.push(entry.arrival);
                     }
                 }
             }
         }
-        Some(ids)
+        // The held ranges are disjoint and grouped by author. A gap near
+        // the start of a long log costs only the positions in this batch.
+        arrivals.sort_unstable();
+        Some(arrivals)
     }
 
     fn held_logs(&self) -> Summary {
@@ -575,20 +566,10 @@ impl Channel {
                 return;
             }
         }
-        // When the lacking positions fit in a batch, as they do between
-        // peers that keep up, they are found from the end of the log.
         if let Some(lacking) = self.lacking(peer, BATCH) {
-            let mut found: Vec<MsgId> = Vec::with_capacity(lacking.len());
-            for id in self.order.iter().rev() {
-                if found.len() == lacking.len() {
-                    break;
-                }
-                if lacking.contains(id) {
-                    found.push(id.clone());
-                }
-            }
-            for id in found.iter().rev() {
-                if !heads.contains(id) && take(self, id) {
+            for index in lacking {
+                let id = self.order[index].clone();
+                if !heads.contains(&id) && take(self, &id) {
                     return;
                 }
             }
@@ -668,8 +649,6 @@ fn at(ranges: &Positions<'_>, author: &PublicKey, seq: u64) -> bool {
 /// [`Channel::missing_for`].
 struct PeerLogs<'a> {
     theirs: &'a Summary,
-    /// The log `theirs` reports for each author.
-    have: BTreeMap<&'a PublicKey, &'a AuthorLog>,
     /// Authors whose head, or the head of one of whose bare ranges,
     /// `theirs` reports differently from the entry held at that position,
     /// with the held entry.
@@ -684,6 +663,13 @@ struct PeerLogs<'a> {
 }
 
 impl PeerLogs<'_> {
+    /// Disjoint held ranges, empty for a disputed author.
+    fn reported_by(&self, author: &PublicKey) -> &[(u64, u64)] {
+        self.reported
+            .get(author)
+            .map_or(&[], |ranges| ranges.as_ref())
+    }
+
     /// Whether the peer reports `author`'s position `seq` as held, and
     /// does not dispute the author's log: such an entry is never sent.
     fn reports(&self, author: &PublicKey, seq: u64) -> bool {
@@ -882,17 +868,123 @@ mod tests {
         envelope: Envelope,
     ) {
         let signed = envelope.seal(secret, registry).unwrap();
+        replica.order.push(id.clone());
         replica
             .slots
             .insert((envelope.author.clone(), envelope.seq), id.clone());
         replica.entries.insert(
             id,
             Entry {
+                arrival: replica.order.len() - 1,
                 signed: Some(signed),
                 envelope: envelope.into(),
                 arrived_ms: None,
             },
         );
+    }
+
+    #[test]
+    fn sparse_batches_follow_arrival_order_across_checkpoint_restore() {
+        let registry = Registry::default();
+        let keys = [signer(&registry, b"left"), signer(&registry, b"right")];
+        let channel = ChannelId::Group(digest(99).0);
+        let mut replica = Channel::group(channel.clone());
+        for n in [1_usize, 0, 2, 3, 5, 4, 7, 6] {
+            let (secret, author) = &keys[n % 2];
+            let seq = (n / 2) as u64;
+            let mut envelope = Envelope::new(
+                channel.clone(),
+                author.clone(),
+                seq,
+                n.checked_sub(2).map(|prev| digest(prev as u64)),
+                Body::KeyRequest { delivery: None },
+            );
+            envelope.auth.push(digest(99));
+            hold(&mut replica, &registry, secret, digest(n as u64), envelope);
+        }
+        let mut restored: Channel =
+            airc_proto::decode_strict(&airc_proto::encode(&replica).unwrap()).unwrap();
+        for (key, value) in replica.rows(true).unwrap() {
+            let (id, entry) = super::super::decode_row(&key, &value).unwrap();
+            restored.restore_entry(id, entry);
+        }
+        restored.restore_arrival_order();
+
+        // Every subset of the two authors' positions, including disjoint gaps.
+        for mask in 0..256 {
+            let mut theirs = replica.empty_summary();
+            let expected: Vec<_> = (0..8).filter(|index| mask & (1 << index) == 0).collect();
+            for ((author, seq), id) in &replica.slots {
+                let index = replica.order.iter().position(|entry| entry == id).unwrap();
+                if mask & (1 << index) == 0 {
+                    continue;
+                }
+                let log = last_log(&mut theirs.have, author, || AuthorLog {
+                    author: author.clone(),
+                    ranges: Vec::new(),
+                    head: id.clone(),
+                });
+                append_position(&mut log.ranges, *seq);
+                log.head = id.clone();
+            }
+            for state in [&replica, &restored] {
+                let peer = state.peer_logs(&theirs, true);
+                assert_eq!(state.lacking(&peer, BATCH).unwrap(), expected);
+            }
+            // An inverted range names no positions, even when it overlaps
+            // a gap. No entry may be offered twice.
+            for log in &mut theirs.have {
+                log.ranges.insert(0, (3, 0));
+            }
+            let peer = restored.peer_logs(&theirs, true);
+            assert_eq!(restored.lacking(&peer, BATCH).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    #[ignore = "release benchmark of a peer repeatedly missing one position"]
+    fn profile_sparse_sync() {
+        let registry = Registry::default();
+        let (secret, author) = signer(&registry, b"sparse sync");
+        let channel = ChannelId::Group(digest(0).0);
+        let mut replica = Channel::group(channel.clone());
+        const COUNT: u64 = 4096;
+        for seq in 0..COUNT {
+            let mut envelope = Envelope::new(
+                channel.clone(),
+                author.clone(),
+                seq,
+                seq.checked_sub(1).map(digest),
+                Body::KeyRequest { delivery: None },
+            );
+            envelope.auth.push(digest(0));
+            hold(&mut replica, &registry, &secret, digest(seq), envelope);
+        }
+        for gap in [1, COUNT - 2] {
+            let mut theirs = replica.summary();
+            theirs.have[0].ranges = vec![(0, gap - 1), (gap + 1, COUNT - 1)];
+            let expected = replica.entries[&digest(gap)]
+                .signed
+                .as_ref()
+                .unwrap()
+                .clone();
+            let readers = BTreeSet::new();
+            for _ in 0..3 {
+                let start = std::time::Instant::now();
+                for _ in 0..1000 {
+                    let batch = replica.missing_for(
+                        &theirs,
+                        BARE_WIRE_VERSION,
+                        &readers,
+                        None,
+                        MailboxAccess::Active,
+                    );
+                    assert_eq!(batch.len(), 1);
+                    assert_eq!(batch[0].0.payload(), expected.payload());
+                }
+                eprintln!("gap {gap}, time per sync {:?}", start.elapsed() / 1000);
+            }
+        }
     }
 
     #[test]

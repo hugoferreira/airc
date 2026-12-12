@@ -274,6 +274,7 @@ impl Channel {
         let author = &envelope.author;
         self.slots
             .insert((author.clone(), envelope.seq), id.clone());
+        let arrival = self.order.len();
         self.order.push(id.clone());
         for reference in envelope
             .prev
@@ -334,6 +335,7 @@ impl Channel {
         self.entries.insert(
             id.clone(),
             Entry {
+                arrival,
                 signed: Some(incoming.signed.clone()),
                 envelope: Arc::new(envelope.clone()),
                 arrived_ms,

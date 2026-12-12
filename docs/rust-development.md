@@ -214,6 +214,7 @@ Their measurements are recorded with the change that motivated them.
 | A member's delivery and local requests while other endpoints send costly input; `AIRC_BENCH_FLOODERS`, `AIRC_BENCH_ADD_MEMBER=0` | `cargo test --release -p airc-daemon --test benchmark benchmark_busy_ingress -- --ignored --nocapture` | [ADR 0038](adr/0038-bound-node-wide-ingress-and-verification-work.md#verification) |
 | Connection setup with `airc/1` and `airc/2` peer authentication | `cargo test --release -p airc-net --features test-utils --test connection_benchmark -- --ignored --nocapture` | [Peer authentication](daemon.md#peer-authentication) |
 | Live delivery, catch-up sync, unread counts | `AIRC_SYNC_MESSAGES=8000 cargo test --release -p airc-node --test sim benchmark_delivery -- --ignored --nocapture` | Commit history of `crates/node/tests/sim/benchmark.rs` |
+| One missing entry near either end of a log | `cargo test --release -p airc-node --lib profile_sparse_sync -- --ignored --nocapture` | [Sparse sync](#sparse-sync) |
 | Timeline rendering | `cargo test --release -p airc-gui --no-default-features profile_timeline -- --ignored --nocapture` | [Timeline profile](gui-development.md#timeline-profile) |
 | Image previews | `cargo test --release -p airc-gui profile_image_previews -- --ignored --nocapture` | [Image preview profile](gui-development.md#image-preview-profile) |
 | Retractions, edits, an ACL operation, catch-up, journal replay, and a checkpoint, classic and hybrid | `AIRC_REVISION_MESSAGES=2000 cargo test --release -p airc-node --test sim benchmark_retractions -- --ignored --nocapture` (`AIRC_SUITE=classic` or `hybrid` selects one) | [ADR 0031](adr/0031-hybrid-post-quantum-cryptography.md#verification) |
@@ -267,6 +268,21 @@ table, and reading 2.3–3.5 times, at under 1% of the time.
 
 A Time Machine backup or other system activity shares the cores during a
 run. Repeat each measurement and compare runs made in the same conditions.
+
+### Sparse sync
+
+When a peer lacks at most one batch, `Channel::missing_for` sorts the
+missing entries by arrival index. This avoids walking back through a long
+log to find one old gap. Each entry carries a `usize` in memory. Restore
+rebuilds the indices from the arrival order already in the checkpoint.
+
+On an Apple M1 Pro with Rust 1.100.1, a single gap at position 1 in a
+4,096-entry log took 22.78 µs per call before indexing and 0.79 µs after.
+At position 4,094 the times were 0.77 and 0.73 µs. Each figure is the
+median of six release runs of 1,000 calls. The benchmark uses one author
+and eight-byte test IDs. It measures batch selection and checks the
+returned payload. Total daemon CPU also depends on peer traffic and
+other work.
 
 ## Verification
 

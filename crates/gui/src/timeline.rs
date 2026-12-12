@@ -570,20 +570,30 @@ impl Timeline {
             .auto_shrink([false, false])
             .stick_to_bottom(self.at_end && self.jump.is_none())
             .animated(true);
-        if self.state.is_none() || (self.start_at_end && self.page.is_some()) {
+        let position = if self.state.is_none() || (self.start_at_end && self.page.is_some()) {
             let offset = if self.start_at_end {
-                (self.total() - viewport_height).max(0.0)
+                self.total() - viewport_height
             } else {
                 0.0
             };
-            scroll = scroll.vertical_scroll_offset(offset);
             self.start_at_end = self.page.is_none();
             self.pin_end = false;
+            Some(offset)
         } else if std::mem::take(&mut self.pin_end) {
             self.next_offset = None;
-            scroll = scroll.vertical_scroll_offset((self.total() - viewport_height).max(0.0));
-        } else if let Some(offset) = self.next_offset.take() {
+            Some(self.total() - viewport_height)
+        } else {
+            self.next_offset.take()
+        };
+        if let Some(offset) = position {
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
+        }
+        // egui tests the new offset against the previous frame's bounds.
+        // Placing a longer page at its end must not launch a spring back
+        // to the old end. Leave ordinary scroll frames and momentum alone.
+        let placing = position.is_some() && ui.spacing().scroll.kinetic.rubber_band;
+        if placing {
+            ui.spacing_mut().scroll.kinetic.rubber_band = false;
         }
         let mut correction = None;
         let output = scroll.show_viewport(ui, |ui, viewport| {
@@ -676,6 +686,9 @@ impl Timeline {
             }
             action
         });
+        if placing {
+            ui.spacing_mut().scroll.kinetic.rubber_band = true;
+        }
         let max = (self.total() - output.inner_rect.height()).max(0.0);
         let offset = output.state.unclamped_offset().y;
         // egui handles wheel and scrollbar movement after painting. Carry

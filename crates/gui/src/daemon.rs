@@ -1123,9 +1123,21 @@ fn page(client: &mut Client, key: &PageKey) -> Result<Page, Error> {
     })
 }
 
+/// Keep only the status data used by the desktop. A change to a workspace
+/// also refreshes the conversation, even when only a counter advanced.
+pub(crate) fn workspace_status(mut status: api::Status) -> api::Status {
+    status.local_connections = None;
+    for notice in &mut status.version_notices {
+        notice.count = 0;
+    }
+    for notice in &mut status.suite_notices {
+        notice.count = 0;
+    }
+    status
+}
+
 fn workspace(client: &mut Client) -> Result<Workspace, Error> {
-    let identity: api::Status = client.call_as(&Request::Status)?;
-    airc_api::client::check_version(&identity)?;
+    let identity = workspace_status(client.check_version()?);
     let channels = lists::channels(client)?;
     let profile = client.call_as(&Request::ProfileGet)?;
     Ok(Workspace {

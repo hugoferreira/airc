@@ -577,6 +577,9 @@ impl Node {
                 .ok_or_else(incompatible)?;
             replica.restore_entry(id, entry);
         }
+        for replica in snapshot.channels.values_mut() {
+            replica.restore_arrival_order();
+        }
         // Startup can pre-join channels from settings before the journal
         // tells it that one of those groups was already purged.
         self.channels
