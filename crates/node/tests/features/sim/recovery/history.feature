@@ -28,6 +28,28 @@ Feature: Channel history after owner recovery
       And the recovery replicas synchronize
       Then the recovered device reads "Before the recovery" in the source history
 
+  Rule: Deletion closes the source but keeps signed key deliveries in the successor
+
+    @deleted_source_delivery
+    Scenario: A delivery reaches the recovered device after source deletion
+      Given a device holds the recovered key for a certified cutover with pinned owner history
+      When the recovered device follows the source channel
+      And the recovery replicas synchronize
+      And the recovered device starts the successor channel
+      And the recovery replicas synchronize
+      Then the recovered device holds the encrypted body of "Before the recovery"
+      And the recovered device reads no messages in the source history
+
+      When the observer delivers the source history keys
+      And the recovered device records the source deletion before the delivery arrives
+      Then the recovered device refuses history requests for "Before the recovery" in the deleted source
+      When the recovery replicas synchronize
+      Then the recovered device holds the signed delivery in the successor
+      And the recovered device refuses history requests for "Before the recovery" in the deleted source
+      When the recovered device purges the source and restarts from its checkpoint
+      Then the recovered device holds the signed delivery in the successor
+      And the recovered device refuses history requests for "Before the recovery" in the deleted source
+
   Rule: An archive can supply history without pinned owner history
 
     Background:

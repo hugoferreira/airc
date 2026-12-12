@@ -334,6 +334,12 @@ nothing to read on this replica; it counts once an entry arrives. A key is
 checked only against entries held with their ciphertext: an entry whose
 content retention discarded checks nothing.
 
+After [source deletion](adr/0075-owner-channel-archive-and-deletion.md#delete-and-keep-a-tombstone),
+`Node::missing_history` and `Node::deliver_history` return `DeletedChannel`.
+The daemon omits the missing epoch count. The successor retains signed
+deliveries, including ones that arrive after deletion. The recipient
+skips key recovery for the deleted source.
+
 ### Source ciphertext for successor seats
 
 A recipient checks delivered keys against source envelopes it holds. A

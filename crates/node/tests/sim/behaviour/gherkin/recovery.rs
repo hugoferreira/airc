@@ -22,6 +22,7 @@ pub(super) struct HistoryExample {
     source: ServedSource,
     device: Node,
     key: PublicKey,
+    deliveries: Vec<MsgId>,
     archive: Option<HistoryExport>,
     imported: Option<HistoryImport>,
     time: u64,
@@ -77,6 +78,7 @@ fn recovered_device(s: &mut Scenario, pinned: String) {
                 source,
                 device,
                 key,
+                deliveries: Vec::new(),
                 archive: None,
                 imported: None,
                 time: 4,
@@ -141,6 +143,89 @@ fn deliver_history(s: &mut Scenario) {
         .deliver_history(&h.source.observer_key, &h.source.source, &h.key, h.time)
         .unwrap();
     assert!(!delivered.is_empty(), "the observer delivered no keys");
+    h.deliveries = delivered;
+}
+
+#[when("the recovered device records the source deletion before the delivery arrives")]
+fn delete_source(s: &mut Scenario) {
+    let h = s.recovery.as_mut().unwrap();
+    let source = &h.source.source;
+    assert!(!h.deliveries.is_empty());
+    for id in &h.deliveries {
+        assert!(h.device.channel_holding(id).is_none());
+    }
+    let proof = h.source.deletion_proof();
+    let receipt = h.device.prepare_lifecycle_receipt(source, &proof).unwrap();
+    receipt.authority.unwrap();
+    h.device.restore(receipt.record.unwrap()).unwrap();
+    assert_eq!(h.device.lifecycle_proof(source), Some(proof.as_slice()));
+}
+
+#[then(
+    regex = r#"^the recovered device refuses history requests for "([^"]+)" in the deleted source$"#
+)]
+fn deleted_source_history(s: &mut Scenario, message: String) {
+    let h = s.recovery.as_mut().unwrap();
+    let id = h.source_message_id(&message);
+    let source = &h.source.source;
+    assert_eq!(
+        h.device.missing_history(&h.key, source),
+        Err(Error::DeletedChannel)
+    );
+    lifecycle::assert_deleted_history(
+        &mut h.device,
+        &h.key,
+        source,
+        &id,
+        h.source.holder.peer_id(),
+        h.time,
+    );
+    assert_eq!(
+        h.device.deliver_history(&h.key, source, &h.key, h.time),
+        Err(Error::DeletedChannel)
+    );
+}
+
+#[then("the recovered device holds the signed delivery in the successor")]
+fn retained_delivery(s: &mut Scenario) {
+    let h = s.recovery.as_mut().unwrap();
+    let succession = h.device.succession(&h.source.source).unwrap();
+    let successor = &succession.successor;
+    assert!(!h.deliveries.is_empty());
+    for id in &h.deliveries {
+        let sent = h.source.holder.export(successor, id).unwrap();
+        assert_eq!(h.device.export(successor, id), Some(sent));
+        let item = h
+            .device
+            .history_entry(&h.key, successor, id, h.time)
+            .unwrap()
+            .expect("the successor seat can read the delivery");
+        let Body::HistoryKeys {
+            source,
+            cutover,
+            wrap,
+        } = item.body
+        else {
+            panic!("expected a history key delivery");
+        };
+        assert_eq!(source, h.source.source);
+        assert_eq!(cutover, succession.migration);
+        assert_eq!(wrap.recipient, h.key);
+    }
+}
+
+#[when("the recovered device purges the source and restarts from its checkpoint")]
+fn purge_and_restart(s: &mut Scenario) {
+    let h = s.recovery.as_mut().unwrap();
+    assert!(h.device.has_retired_history());
+    h.device.purge_retired_history();
+    let checkpoint = h.device.checkpoint().unwrap();
+    let (mut restarted, key) = recovered_key_device(&h.source);
+    assert_eq!(key, h.key);
+    restarted.restore_checkpoint(&checkpoint).unwrap();
+    restarted.restored();
+    assert!(!restarted.has_retired_history());
+    h.device = restarted;
 }
 
 #[when(regex = r"^the observer creates a (multipart )?history archive for the recovered key$")]

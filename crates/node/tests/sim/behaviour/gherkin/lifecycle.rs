@@ -854,6 +854,31 @@ fn deleted_history(s: &mut Scenario, actor: String, message: String) {
     let node = c.world.node(peer);
     let id = &c.messages[&message];
     let source = &c.id;
+    assert_deleted_history(node, identity, source, id, peer, now);
+    if let Some((single, multi)) = &s.lifecycle.history_archives {
+        assert_eq!(
+            node.history_import(&single.archive),
+            Err(Error::DeletedChannel)
+        );
+        assert_eq!(
+            node.history_import(&multi.archive),
+            Err(Error::DeletedChannel)
+        );
+        assert_eq!(
+            node.history_import_part(&multi.parts[0]),
+            Err(Error::DeletedChannel)
+        );
+    }
+}
+
+pub(super) fn assert_deleted_history(
+    node: &mut Node,
+    identity: &PublicKey,
+    source: &ChannelId,
+    id: &MsgId,
+    peer: &PeerId,
+    now: u64,
+) {
     assert_eq!(
         node.read(identity, source, 0, usize::MAX).map(|_| ()),
         Err(Error::DeletedChannel)
@@ -873,20 +898,6 @@ fn deleted_history(s: &mut Scenario, actor: String, message: String) {
     );
     assert!(node.export(source, id).is_none());
     assert!(!node.channels().any(|id| id == source));
-    if let Some((single, multi)) = &s.lifecycle.history_archives {
-        assert_eq!(
-            node.history_import(&single.archive),
-            Err(Error::DeletedChannel)
-        );
-        assert_eq!(
-            node.history_import(&multi.archive),
-            Err(Error::DeletedChannel)
-        );
-        assert_eq!(
-            node.history_import_part(&multi.parts[0]),
-            Err(Error::DeletedChannel)
-        );
-    }
 }
 
 #[then(regex = r#"^(\w+) cannot look up or transfer the archived group's entry "([^"]+)"$"#)]

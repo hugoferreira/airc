@@ -61,7 +61,6 @@ impl Node {
         recipient: &PublicKey,
         now_ms: u64,
     ) -> crate::Result<Vec<MsgId>> {
-        self.require_not_deleted(source)?;
         let CutoverParts {
             id: migration,
             roster,
@@ -121,6 +120,7 @@ impl Node {
     /// entitled to and does not hold in full, among those with a held entry
     /// that the missing key would open. An epoch with no such entry has
     /// nothing to read here; it counts once one arrives.
+    /// A deleted source returns [`crate::Error::DeletedChannel`].
     pub fn missing_history(
         &mut self,
         me: &PublicKey,
@@ -299,9 +299,10 @@ impl Node {
         access
     }
 
-    /// The parts of `source`'s undisputed applied cutover, or the refusal
-    /// of a write to it.
+    /// The undisputed cutover for a history request on a source that has
+    /// not been deleted.
     fn cutover_parts(&self, source: &ChannelId) -> crate::Result<CutoverParts> {
+        self.require_not_deleted(source)?;
         self.cutovers
             .undisputed(source)
             .cloned()

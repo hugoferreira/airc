@@ -756,6 +756,19 @@ The Protocol, Node, Runtime, Daemon, and Mailbox suites and strict Clippy
 passed. Two further mutations failed the checks for portable proof
 precedence and structural role authority.
 
+In the [late key delivery scenario](../../crates/node/tests/features/sim/recovery/history.feature),
+a recovered owner held the encrypted source message without its key.
+The observer sent the key in the successor. Before delivery, the device
+recorded a deletion approved by the recovered owner and the observer.
+After sync and again after purge and checkpoint replay, the device
+read the exact signed delivery in the successor. The source, cutover
+and recipient matched. At deletion and at both later checks, the device
+refused source reads, fetches, exports, new key deliveries and missing
+epoch queries with `DeletedChannel`. Removing the shared check
+made the query return `UnknownChannel`. The simulation checks access and
+retention. It does not count key unwrap operations.
+Run `cargo xtask scenario node deleted_source_delivery` to repeat it.
+
 The [CLI and MCP process test](../../crates/cli/tests/mcp/group_administration.rs)
 runs archive and deletion through real commands. The creating owner
 assembles an archive while a member is offline. On loopback the member
