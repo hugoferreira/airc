@@ -185,6 +185,14 @@ A wait also reads back the ordinary message before it checks the pending request
 | When | `the invitee tries the expired invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | Then | `the join fails with invitation_expired without a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the invitee uses the other invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee tries the first invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the join reports archived_channel` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee awaits history for the signed archive without membership` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the issuer goes offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the join stays pending with its retry token until the first invitation expires` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee discards the retry token and lists the join as expired` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee lists the expired join and cannot resume it` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the issuer returns and deletes the group` | [Invitation lifecycle](../local_requests/invitation.rs) |
 
 ## Prepare and check signing journals
 

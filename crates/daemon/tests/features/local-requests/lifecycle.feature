@@ -128,3 +128,24 @@ Feature: Local submission of signed channel lifecycle decisions
       Then the join fails with invitation_expired without a deletion proof
       When the invitee uses the other invitation
       Then the invitee receives the signed deletion and cannot read the group
+
+  Rule: An expired compact invitation leaves the archive proof pending
+
+    @archive_invitation_expiry
+    Scenario: The invitee loses the retry token while the issuer is offline
+      Given the issuer gives the invitee two compact invitations with different expiry times
+      When the primary identity prepares an archive
+      And the primary identity completes the proof upload
+      And the invitee tries the first invitation
+      Then the join reports archived_channel
+      And the invitee awaits history for the signed archive without membership
+      When the issuer goes offline
+      Then the join stays pending with its retry token until the first invitation expires
+      And the invitee discards the retry token and lists the join as expired
+      And the invitee awaits history for the signed archive without membership
+      When the lifecycle daemon restarts
+      Then the invitee lists the expired join and cannot resume it
+      And the invitee awaits history for the signed archive without membership
+      When the issuer returns and deletes the group
+      And the invitee uses the other invitation
+      Then the invitee receives the signed deletion and cannot read the group

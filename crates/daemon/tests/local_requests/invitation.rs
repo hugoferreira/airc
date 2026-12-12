@@ -1,4 +1,4 @@
-//! Unused invitations after group deletion.
+//! Unused invitations after group closure.
 
 use std::time::Duration;
 
@@ -73,6 +73,7 @@ async fn wait_for_proof(daemon: &Daemon, s: &Lifecycle) {
                 Ok(value) => {
                     let status: api::ChannelLifecycle = serde_json::from_value(value).unwrap();
                     if status.state == api::ChannelLifecycleState::Deleted {
+                        assert!(status.awaiting_history.is_none());
                         assert_eq!(status.proof.as_deref(), Some(s.digest.as_str()));
                         return;
                     }
@@ -130,25 +131,9 @@ async fn try_join(s: &mut Lifecycle) {
 #[then("the invitation remains pending without membership or a deletion proof")]
 async fn pending(s: &mut Lifecycle) {
     let f = s.invitation.as_ref().unwrap();
-    let list = f.invitee.call(json!({"op":"channel_list"})).await;
-    let channels: Vec<api::Channel> = serde_json::from_value(list["channels"].clone()).unwrap();
-    let group = channels
-        .iter()
-        .find(|entry| entry.channel == s.channel)
-        .unwrap();
+    let group = listed_join(&f.invitee, &s.channel).await;
     assert!(!group.member);
-    assert!(
-        matches!(
-            group.join_stage,
-            Some(
-                api::JoinStage::ContactingIssuer
-                    | api::JoinStage::IssuerUnreachable
-                    | api::JoinStage::ExchangeIncomplete
-            )
-        ),
-        "{:?}",
-        group.join_stage
-    );
+    assert!(pending_stage(&group), "{:?}", group.join_stage);
     if f.compact {
         assert!(group.can_cancel_join);
     } else {
@@ -195,6 +180,10 @@ async fn other_join(s: &mut Lifecycle) {
 #[when("the issuer returns and the invitee reconnects")]
 async fn reconnect(s: &mut Lifecycle) {
     let issuer = Daemon::start(&Paths::at(s.local.directory.path().join("issuer"))).await;
+    connect_issuer(s, issuer).await;
+}
+
+async fn connect_issuer(s: &mut Lifecycle, issuer: Daemon) {
     s.local
         .running()
         .call(json!({"op":"peer_add","addr":issuer.status().await.addr}))
@@ -313,20 +302,28 @@ fn verifiers(s: &Lifecycle) -> [bool; 2] {
 
 #[then("the issuer keeps both verifiers until the first invitation expires")]
 async fn retained(s: &mut Lifecycle) {
+    until_expiry(s, async || verifiers(s), [true, true]).await;
+}
+
+async fn until_expiry<T: Eq + std::fmt::Debug>(
+    s: &Lifecycle,
+    sample: impl AsyncFn() -> T,
+    expected: T,
+) {
     let expiry = s.compact_invites.as_ref().unwrap()[0].expires_ms;
-    let mut held = verifiers(s);
-    let mut now = text::now_ms();
-    assert!(
-        now < expiry,
-        "restart took longer than the invitation lifetime"
-    );
     time::timeout(Duration::from_secs(15), async {
-        while now < expiry {
-            assert_eq!(held, [true, true], "a verifier disappeared before expiry");
-            time::sleep(Duration::from_millis((expiry - now).min(250))).await;
-            held = verifiers(s);
+        let mut checked = false;
+        loop {
+            let held = sample().await;
             // Sample time after each read in case it straddled expiry.
-            now = text::now_ms();
+            let now = text::now_ms();
+            if now >= expiry {
+                assert!(checked, "setup took longer than the invitation lifetime");
+                break;
+            }
+            assert_eq!(held, expected, "compact state changed before expiry");
+            checked = true;
+            time::sleep(Duration::from_millis((expiry - now).min(250))).await;
         }
     })
     .await
@@ -346,7 +343,8 @@ async fn removed(s: &mut Lifecycle) {
 }
 
 #[when("the invitee tries the expired invitation")]
-async fn expired_join(s: &mut Lifecycle) {
+#[when("the invitee tries the first invitation")]
+async fn first_join(s: &mut Lifecycle) {
     let issuer = s.local.daemon.take().unwrap();
     let paths = Paths::at(s.local.directory.path().join("invitee"));
     Keys::create_with_suite(&paths, Hybrid::ID, None).unwrap();
@@ -354,9 +352,9 @@ async fn expired_join(s: &mut Lifecycle) {
     invitee
         .call(json!({"op":"peer_add","addr":issuer.status().await.addr}))
         .await;
-    let expired = &s.compact_invites.as_ref().unwrap()[0];
+    let first = &s.compact_invites.as_ref().unwrap()[0];
     let result = invitee
-        .try_call(json!({"op":"channel_join","channel":expired.invite}))
+        .try_call(json!({"op":"channel_join","channel":first.invite}))
         .await;
     let Err(client::Error::Api(error)) = result else {
         panic!("expected a join error, got {result:?}");
@@ -392,4 +390,112 @@ async fn valid_join(s: &mut Lifecycle) {
         matches!(&result, Err(client::Error::Api(e)) if e.code == "deleted_channel"),
         "{result:?}"
     );
+}
+
+#[then("the join reports archived_channel")]
+fn archived(s: &mut Lifecycle) {
+    assert_eq!(s.error.take().unwrap().code, "archived_channel");
+}
+
+fn pending_stage(group: &api::Channel) -> bool {
+    matches!(
+        group.join_stage,
+        Some(
+            api::JoinStage::ContactingIssuer
+                | api::JoinStage::IssuerUnreachable
+                | api::JoinStage::ExchangeIncomplete
+        )
+    )
+}
+
+async fn listed_join(invitee: &Daemon, channel: &str) -> api::Channel {
+    let list = invitee.call(json!({"op":"channel_list"})).await;
+    let channels: Vec<api::Channel> = serde_json::from_value(list["channels"].clone()).unwrap();
+    channels
+        .into_iter()
+        .find(|group| group.channel == channel)
+        .expect("missing invitation attempt")
+}
+
+#[then("the invitee awaits history for the signed archive without membership")]
+async fn awaiting_history(s: &mut Lifecycle) {
+    let status = s.status().await;
+    assert_eq!(status.state, api::ChannelLifecycleState::Open);
+    assert!(status.proof.is_none());
+    assert_eq!(status.awaiting_history.as_deref(), Some(s.digest.as_str()));
+    assert!(!listed_join(s.local.running(), &s.channel).await.member);
+}
+
+#[when("the issuer goes offline")]
+async fn stop_issuer(s: &mut Lifecycle) {
+    s.peer_owner.take().unwrap().stop().await;
+}
+
+fn has_retry_token(s: &Lifecycle) -> bool {
+    let first = &s.compact_invites.as_ref().unwrap()[0];
+    let token = text::compact::parse_invitation(&first.invite).unwrap();
+    let secret = airc_proto::encode(&token.capability.secret).unwrap();
+    crate::common::compact_has_bytes(&s.local.running().paths, &secret)
+}
+
+#[then("the join stays pending with its retry token until the first invitation expires")]
+async fn retains_retry(s: &mut Lifecycle) {
+    until_expiry(
+        s,
+        async || {
+            let group = listed_join(s.local.running(), &s.channel).await;
+            (
+                has_retry_token(s),
+                group.can_cancel_join,
+                pending_stage(&group),
+            )
+        },
+        (true, true, true),
+    )
+    .await;
+}
+
+async fn expired_attempt(s: &Lifecycle) {
+    assert!(!has_retry_token(s));
+    let group = listed_join(s.local.running(), &s.channel).await;
+    assert_eq!(group.join_stage, Some(api::JoinStage::Expired));
+    assert!(!group.can_cancel_join);
+}
+
+#[then("the invitee discards the retry token and lists the join as expired")]
+async fn discards_retry(s: &mut Lifecycle) {
+    time::timeout(Duration::from_secs(10), async {
+        while has_retry_token(s) {
+            time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the invitee retained the expired retry token");
+    expired_attempt(s).await;
+}
+
+#[then("the invitee lists the expired join and cannot resume it")]
+async fn cannot_resume(s: &mut Lifecycle) {
+    expired_attempt(s).await;
+    let result = client::call(
+        &s.local.running().paths,
+        &api::Request::ChannelJoinResume {
+            channel: s.channel.clone(),
+        },
+    )
+    .await;
+    assert!(
+        matches!(&result, Err(client::Error::Api(e)) if e.code == "compact_refused"),
+        "{result:?}"
+    );
+}
+
+#[when("the issuer returns and deletes the group")]
+async fn delete_after_expiry(s: &mut Lifecycle) {
+    let invitee = s.local.daemon.take().unwrap();
+    s.local.daemon = Some(Daemon::start(&Paths::at(s.local.directory.path().join("issuer"))).await);
+    prepare(s, "a deletion".into()).await;
+    complete(s).await;
+    let issuer = s.local.daemon.replace(invitee).unwrap();
+    connect_issuer(s, issuer).await;
 }

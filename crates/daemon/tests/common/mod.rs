@@ -24,6 +24,10 @@ pub(super) fn compact_state(paths: &Paths) -> Option<Vec<u8>> {
     airc_store::read_private(&paths.journal(), b"compact-capabilities/v1").unwrap()
 }
 
+pub(super) fn compact_has_bytes(paths: &Paths, bytes: &[u8]) -> bool {
+    compact_state(paths).is_some_and(|state| state.windows(bytes.len()).any(|part| part == bytes))
+}
+
 /// A daemon task. Dropping it aborts the task.
 #[derive(Debug)]
 pub struct Daemon {

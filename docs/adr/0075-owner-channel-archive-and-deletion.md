@@ -585,6 +585,16 @@ invitation retrieved the exact signed deletion and group reads failed.
 Shortening the lifetime by five seconds failed the retention check.
 Disabling removal of expired verifiers failed the cleanup check.
 
+The `archive_invitation_expiry` scenario checked the invitee on loopback.
+The issuer went offline after the invitee received a signed archive.
+The invitee kept the retry token in its compact journal record until
+expiry, then removed it and listed the join as expired. After restart
+the invitee still awaited history for the same archive without membership.
+Resuming the join returned `compact_refused`. When the issuer returned
+and deleted the group, the second invitation retrieved the signed
+deletion and the invitee refused reads. Retaining the expired token
+or reporting `invitation_required` failed the scenario.
+
 The daemon fixture checks an exhausted invitation, refusal of stopped
 backup before reclamation, proof-only retrieval across both peers'
 restarts, and bearer removal from the invitee's journal and WAL. The
