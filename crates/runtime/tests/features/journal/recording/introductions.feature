@@ -64,7 +64,7 @@ Feature: Durable coordination of a private introduction
     Then both recipients verify the committed bindings
 
   Scenario: Retrying the original start requires no new write
-    When Alice repeats the start with the original inputs
+    When Alice repeats the start with the original inputs at 5 ms
     Then only Charlie has a pending request
 
   Scenario: A hold prevents commitment and still allows withdrawal
@@ -100,3 +100,40 @@ Feature: Durable coordination of a private introduction
     When both participants lose their handles and reopen the journal
     Then Charlie can find only the request and Alice only the exchange
     And neither saved handle can recreate a missing row
+
+  Scenario Outline: A signing hold cannot postpone expiry of the second request
+    Given Charlie accepts at 5 ms
+    When the journal places Alice on a signing hold
+    And <retry> at 100 ms
+    Then the exchange remains expired
+    When Alice checkpoints, compacts and restarts at 50 ms
+    Then the exchange remains expired
+
+    Examples:
+      | retry                                            |
+      | Bob accepts                                      |
+      | Alice repeats the start with the original inputs |
+      | Alice resumes the introduction                   |
+
+  Scenario: A repeated approval at the deadline closes delivery during a hold
+    Given Charlie accepts at 5 ms
+    And Bob accepts at 6 ms
+    When the journal places Alice on a signing hold
+    And Bob accepts at 100 ms
+    Then the exchange remains committed with delivery closed
+    When Alice checkpoints, compacts and restarts at 50 ms
+    Then the exchange remains committed with delivery closed
+
+  Scenario Outline: Either recipient can stop further delivery without asking for a receipt
+    Given Charlie accepts at 5 ms
+    And Bob accepts at 6 ms
+    When <recipient> declines at 7 ms
+    Then the exchange remains committed with delivery closed
+    When Alice checkpoints, compacts and restarts at 8 ms
+    And Bob accepts at 9 ms
+    Then the exchange remains committed with delivery closed
+
+    Examples:
+      | recipient |
+      | Charlie   |
+      | Bob       |

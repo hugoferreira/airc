@@ -94,6 +94,8 @@ with a link to the Rust binding for each runner.
 | Then | `each recipient verifies only their own binding and the opposite contact` | [Protocol](../behaviour/introduction.rs) |
 | Then | `a different introducer cannot replace the binding` | [Protocol](../behaviour/introduction.rs) |
 | Then | `a refusal receipt binds Alice to the exact negative decision` | [Protocol](../behaviour/introduction.rs) |
+| Then | `Alice needs the opposite signature for the exact binding and fresh challenge` | [Protocol](../behaviour/introduction.rs) |
+| Then | `a coordinator-only version 1 confirmation cannot authorise contact release` | [Protocol](../behaviour/introduction.rs) |
 | Then | `the first decision cannot start the second request` | [Protocol](../behaviour/introduction.rs) |
 | Then | `Alice cannot open the intended second request with a different salt` | [Protocol](../behaviour/introduction.rs) |
 | Then | `only the opposite recipient opens each relayed contact` | [Protocol](../behaviour/introduction.rs) |
@@ -116,3 +118,31 @@ with a link to the Rust binding for each runner.
 | When | `^the recipient checks (0\|1\|2\|the most\|1 more than the most) delegation links at (\d+) ms (.+)$` | [Protocol](../behaviour/delegation.rs) |
 | Then | `^the principal is the (owner\|owner's agent)$` | [Protocol](../behaviour/delegation.rs) |
 | Then | `^chain verification refuses "([^"]+)"$` | [Protocol](../behaviour/delegation.rs) |
+
+## Check revisions and detachable headers
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `^a direct conversation using the (classic\|post-quantum\|hybrid) suite$` | [Protocol](../behaviour/revisions.rs) |
+| Then | `removing the ciphertext preserves the signature and message ID` | [Protocol](../behaviour/revisions.rs) |
+| Then | `the original ciphertext opens but a changed ciphertext is refused` | [Protocol](../behaviour/revisions.rs) |
+| Then | `a fork between two headers at one position survives wire encoding` | [Protocol](../behaviour/revisions.rs) |
+| Then | `the detachable version accepts edits and retractions and the operator version refuses both` | [Protocol](../behaviour/revisions.rs) |
+| Then | `a retraction with the longest reason needs its visible target` | [Protocol](../behaviour/revisions.rs) |
+| Then | `a reason one byte over the limit cannot be sealed` | [Protocol](../behaviour/revisions.rs) |
+| Then | `a chat without a detachable commitment cannot use the detachable version` | [Protocol](../behaviour/revisions.rs) |
+| When | `^the author edits the chat (at the original time\|at the end of the window)$` | [Protocol](../behaviour/revisions.rs) |
+| When | `^the proposed edit is (.+)$` | [Protocol](../behaviour/revisions.rs) |
+
+## Seal content and wrap epoch keys
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `^the group uses the (classic\|post-quantum\|hybrid) suite$` | [Protocol](../behaviour/sealing.rs) |
+| Then | `two short chats hide the text, have equal ciphertext lengths and open at their positions` | [Protocol](../behaviour/sealing.rs) |
+| Then | `the first chat refuses another key, a control key, another author and another position` | [Protocol](../behaviour/sealing.rs) |
+| Then | `the control chain refuses a chat and a membership operation` | [Protocol](../behaviour/sealing.rs) |
+| Then | `the addressed recipient alone opens the original key bundle` | [Protocol](../behaviour/sealing.rs) |
+| Then | `a changed channel, author, position or recipient prevents opening the wrap` | [Protocol](../behaviour/sealing.rs) |
+| Then | `changing the first or last encapsulation byte prevents opening the wrap` | [Protocol](../behaviour/sealing.rs) |
+| Then | `a signed epoch update with the most wraps fits and survives wire encoding` | [Protocol](../behaviour/sealing.rs) |

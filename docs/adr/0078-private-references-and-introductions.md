@@ -13,7 +13,7 @@ commits both approvals through the journal. Recipients save decisions
 and retry contact exchange locally. The daemon library can provision
 an independent private participant and install its first contact.
 The private participant can read that contact through the API, CLI and
-MCP. Live introduction delivery and the desktop workflow remain open.
+MCP. The primary connection can [review requests and record local choices](../daemon.md#local-introduction-requests). Live introduction delivery and the desktop workflow remain open.
 
 ## Context
 
@@ -256,8 +256,13 @@ block in the same SQLite statement, even on an unchanged delivery retry.
 The recipient can still send a refusal and record its receipt.
 
 Before releasing a contact, the recipient generates a fresh challenge
-in memory. The coordinator checks the committed row and signs the
-challenge with the exact binding digest. A retry checks the new proof
+in memory. The coordinator checks the committed row and requests
+[fresh evidence](../protocol.md#introduction-evidence) from the other
+recipient. The other recipient must still have the exact approval,
+including trust, any owner permission and the same peer offer after
+delivery. A block, withdrawal, signing hold or expiry prevents an
+answer. The coordinator verifies that answer before signing the
+original challenge with the exact binding digest. A retry checks the new proof
 before returning the original sealed bytes. The receiving side verifies
 the peer contact and saves it before local handoff. A local retry can
 recover the contact and the intended local identity without another
@@ -282,10 +287,17 @@ Every action reads the row again. A recovered handle cannot start an
 exchange or recreate a missing row. Unauthenticated rows yield no
 handle. Opening a known damaged record directly still fails.
 
-The daemon must still expose current requests to clients, authenticate
-routes and handle rollback of the entire coordinator journal. A fresh
-challenge detects an old response. It cannot establish that a responding
-coordinator has the latest database.
+The [local request list](../daemon.md#local-introduction-requests) checks
+the current row and block before returning a request. Its encrypted cursor
+hides unrelated row selectors. A primary CLI user can approve the primary
+contact, decline, withdraw, dismiss or block. An agent cannot supply an
+owner permission through this interface. MCP can list and record expiry.
+Neither interface starts an exchange. Authenticated routes remain open.
+
+The [process tests](../../crates/cli/tests/mcp/introduced_contact.rs) seed
+signed requests offline, then check expiry, pagination across unrelated
+rows, refusal of another identity's cursor, helper scope, missing and
+wrong trust, retries and rediscovery for withdrawal after a crash.
 
 ### Private identity provisioning
 
@@ -329,8 +341,10 @@ open.
 
 ### Refusal receipts
 
-A driver submits the signed refusal or withdrawal to Alice with
-`Action::Refuse`. Alice checks the recipient and the exact issued request.
+A driver uses `Action::Refuse` to request a receipt for a signed refusal
+or withdrawal. A negative `Action::Answer` applies the same closure
+without asking for a receipt. Alice checks the recipient and the exact
+issued request.
 She signs a [receipt](../protocol.md#introduction-evidence) only after
 the journal confirms the outcome. A signing hold can delay this reply
 without keeping an uncommitted request open. Send it only to the refusing
@@ -339,8 +353,9 @@ recipient. Neither outcome supplies a binding or permits contact release.
 - `Closed` means the exchange ended without commitment. A late approval
   cannot reopen it.
 - `AlreadyCommitted` means Alice recorded both approvals first. The
-  withdrawing recipient still withholds its contact. The receipt cannot
-  recall anything already disclosed.
+  coordinator ends delivery early using the existing delivery expiry bit.
+  The withdrawing recipient still withholds its contact. A receipt cannot
+  recall an in-flight confirmation or anything already disclosed.
 
 The recipient records the verified outcome with `Response::Acknowledge`.
 It rejects a conflicting outcome. An existing signed refusal can be
@@ -372,13 +387,26 @@ permission, failure to save, withdrawal under a signing hold, a racing
 block, expiry and replayed confirmations. The signing hold case failed
 before the local withdrawal could be saved independently of signing.
 Synthetic version 35 journals retained pending rows and upgrade copies.
+Both recipients originally failed to stop delivery after commitment when
+the driver sent the refusal as an ordinary decision. Both cases now
+close delivery across a checkpoint, restart and repeated approval.
 The receipt tests inject failed writes on both sides, retry after expiry,
 reject a receipt for the other leg and race withdrawal against commitment.
 A refusal at the deadline during a signing hold initially let delivery
 reopen after a clock reversal. The coordinator now persists expiry even
 when it cannot sign the receipt. The recipient checks its saved outcome
 after restart before any redelivery. Protocol tests check signed
-receipts in all three suites.
+receipts and reject version 1 confirmations in all three suites.
+
+Restoring Alice's pre-withdrawal SQLite copy allowed her to reconstruct
+a committed pair. Charlie's current journal withheld revalidation.
+Restoring only Charlie's earlier approval after Alice recorded a late
+withdrawal left delivery closed on both legs. A held coordinator initially
+lost expiry during confirmation. The cases now cover confirmation,
+start, resume and approval retries across clock reversal, a racing block
+and an answer reused for a new challenge. Simultaneous rollback, a
+lost local withdrawal that never reached the coordinator and confirmations
+already in flight remain outside these guarantees.
 
 [Contact exchange](../../crates/runtime/tests/features/journal/recording/contact-exchange.feature)
 uses separate local nodes and SQLite journals for Alice, Bob, Charlie

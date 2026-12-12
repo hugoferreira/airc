@@ -192,7 +192,21 @@ struct Evidence {
     challenge: Option<Challenge>,
 }
 
-fn confirm(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> Evidence {
+fn confirm(
+    alice: &mut Side,
+    handle: &Introduction,
+    recipient: &mut Side,
+    opposite: &mut Side,
+) -> Evidence {
+    try_confirm(alice, handle, recipient, opposite).expect("current consent")
+}
+
+fn try_confirm(
+    alice: &mut Side,
+    handle: &Introduction,
+    recipient: &mut Side,
+    opposite: &mut Side,
+) -> Option<Evidence> {
     let challenge = recipient.node.introduction_challenge().unwrap();
     let decision = match recipient.act(Response::Receive, 17).unwrap() {
         Status::Accepted { decision, .. } => decision,
@@ -214,33 +228,62 @@ fn confirm(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> Evi
         }
         _ => panic!("unexpected recipient state"),
     };
-    let result = alice
-        .journal
-        .as_mut()
-        .unwrap()
-        .coordinate_introduction(
-            &mut alice.node,
-            handle,
-            Action::Confirm {
-                decision: &decision,
-                challenge: challenge.nonce(),
+    let mut check = |revalidation| {
+        alice
+            .journal
+            .as_mut()
+            .unwrap()
+            .coordinate_introduction(
+                &mut alice.node,
+                handle,
+                Action::Confirm {
+                    decision: &decision,
+                    challenge: challenge.nonce(),
+                    revalidation,
+                },
+                18,
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let Progress::Revalidate {
+        binding,
+        challenge: opaque,
+    } = check(None)
+    else {
+        panic!("Alice must consult the opposite participant first")
+    };
+    let reply = match opposite
+        .act(
+            Response::Revalidate {
+                binding: &binding,
+                challenge: &opaque,
             },
             18,
         )
         .unwrap()
-        .unwrap();
-    let Progress::Confirmed { binding, proof } = result else {
+    {
+        Status::Revalidated(reply) => reply,
+        Status::Closed | Status::Blocked | Status::Expired => return None,
+        _ => panic!("unexpected revalidation outcome"),
+    };
+    let Progress::Confirmed { binding, proof } = check(Some(&reply)) else {
         panic!("no current confirmation")
     };
-    Evidence {
+    Some(Evidence {
         binding,
         proof,
         challenge: Some(challenge),
-    }
+    })
 }
 
-fn retry(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> Relay {
-    let mut evidence = confirm(alice, handle, recipient);
+fn retry(
+    alice: &mut Side,
+    handle: &Introduction,
+    recipient: &mut Side,
+    opposite: &mut Side,
+) -> Relay {
+    let mut evidence = confirm(alice, handle, recipient, opposite);
     let challenge = evidence.challenge.take().unwrap();
     let Status::Outbound(relay) = recipient.release(&evidence, challenge).unwrap() else {
         panic!("no relay")
@@ -516,7 +559,7 @@ fn both(w: &mut Disk) {
     let original = c.decision.take().unwrap();
     c.restart();
     assert!(
-        matches!(c.act(Response::Receive, 4), Ok(Status::Accepted {decision,identity}) if decision == original.open(c.node.registry()).unwrap().id && identity == e.cedar.key)
+        matches!(c.act(Response::Receive, 4), Ok(Status::Accepted {decision,identity,released:false}) if decision == original.open(c.node.registry()).unwrap().id && identity == e.cedar.key)
     );
     assert!(c.accept(ContactChoice::Primary, None).is_err());
     let (changed, same) = participant("Cedar", "other endpoint", 0, c.key.suite);
@@ -579,7 +622,7 @@ fn withdraw(w: &mut Disk) {
 fn withdrawn(w: &mut Disk) {
     let e = w.exchange.as_mut().unwrap();
     e.charlie.restart();
-    let mut evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie);
+    let mut evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie, &mut e.bob);
     let challenge = evidence.challenge.take().unwrap();
     assert!(matches!(
         e.charlie.release(&evidence, challenge),
@@ -608,7 +651,7 @@ fn withdrawn(w: &mut Disk) {
 #[then("an earlier confirmation does not answer a fresh challenge after restart")]
 fn stale(w: &mut Disk) {
     let e = w.exchange.as_mut().unwrap();
-    let evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie);
+    let evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie, &mut e.bob);
     e.charlie.restart();
     let fresh = e.charlie.node.introduction_challenge().unwrap();
     assert_ne!(evidence.challenge.as_ref().unwrap().nonce(), fresh.nonce());
@@ -620,10 +663,10 @@ fn stale(w: &mut Disk) {
 #[then("the wrong binding cannot authorise a release")]
 fn unrelated(w: &mut Disk) {
     let e = w.exchange.as_mut().unwrap();
-    let mut other = confirm(&mut e.alice, &e.handle, &mut e.bob);
+    let mut other = confirm(&mut e.alice, &e.handle, &mut e.bob, &mut e.charlie);
     let challenge = other.challenge.take().unwrap();
     assert!(e.charlie.release(&other, challenge).is_err());
-    let mut own = confirm(&mut e.alice, &e.handle, &mut e.charlie);
+    let mut own = confirm(&mut e.alice, &e.handle, &mut e.charlie, &mut e.bob);
     own.binding = other.binding;
     let challenge = own.challenge.take().unwrap();
     assert!(e.charlie.release(&own, challenge).is_err());
@@ -642,7 +685,7 @@ fn expiry(w: &mut Disk) {
 fn expired(w: &mut Disk) {
     let e = w.exchange.as_mut().unwrap();
     e.charlie.restart();
-    let mut evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie);
+    let mut evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie, &mut e.bob);
     let challenge = evidence.challenge.take().unwrap();
     assert!(matches!(
         e.charlie.release(&evidence, challenge),
@@ -658,8 +701,8 @@ fn relay(w: &mut Disk) {
         e.charlie.restart();
         e.bob.restart();
         e.alice.restart();
-        let left = retry(&mut e.alice, &e.handle, &mut e.charlie);
-        let right = retry(&mut e.alice, &e.handle, &mut e.bob);
+        let left = retry(&mut e.alice, &e.handle, &mut e.charlie, &mut e.bob);
+        let right = retry(&mut e.alice, &e.handle, &mut e.bob, &mut e.charlie);
         let bytes = (left.to_bytes().unwrap(), right.to_bytes().unwrap());
         if let Some(held) = &original {
             assert!(held == &bytes, "relay changed after restart");
@@ -879,22 +922,24 @@ fn other(w: &mut Disk) {
 fn blocked_race(w: &mut Disk) {
     let e = w.exchange.as_mut().unwrap();
     let c = &mut e.charlie;
-    let mut evidence = confirm(&mut e.alice, &e.handle, c);
+    let mut evidence = confirm(&mut e.alice, &e.handle, c, &mut e.bob);
+    race_block(
+        c,
+        Response::Release {
+            challenge: evidence.challenge.take().unwrap(),
+            binding: &evidence.binding,
+            proof: &evidence.proof,
+        },
+    );
+}
+
+fn race_block(c: &mut Side, action: Response<'_>) {
     let request = c.request.as_ref().unwrap();
     let key = request.journal_key();
     let prior = c.journal.as_ref().unwrap().private(&key).unwrap().unwrap();
     let prepared = c
         .node
-        .prepare_response(
-            request,
-            Response::Release {
-                challenge: evidence.challenge.take().unwrap(),
-                binding: &evidence.binding,
-                proof: &evidence.proof,
-            },
-            Some(&prior),
-            20,
-        )
+        .prepare_response(request, action, Some(&prior), 20)
         .unwrap();
     block(c);
     let (mut stale, _) = airc_store::Log::open(&Paths::at(c.temp.path()).journal()).unwrap();

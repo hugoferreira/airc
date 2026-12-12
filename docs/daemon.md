@@ -331,6 +331,37 @@ Invalid settings stop startup.
 - `daemon run`, `identity delegate`, `identity protect`, and `identity unprotect` need the passphrase. Everything else reads public keys or talks to the running daemon.
 - A running daemon holds the keys in memory. Protection covers the file, not the process.
 
+### Local introduction requests
+
+The primary connection can inspect requests saved in its journal.
+Live introduction delivery remains disabled. These commands send no
+packets. A decision is local until a driver delivers it.
+
+| Command after `airc contact` | Local operation | Effect |
+|---|---|---|
+| `requests [--after CURSOR]` | `introduction_requests` | Record expiry and list pending requests and approvals that can still be withdrawn. |
+| `accept REQUEST --trust-introducer IDENTITY` | `introduction_accept` | Choose the primary contact and trust this exact introducer for this request only. |
+| `decline REQUEST` | `introduction_decline` | Store a refusal or withdraw consent before release. |
+| `dismiss REQUEST` | `introduction_dismiss` | Close a pending request silently. |
+| `block-introducer REQUEST` | `introduction_block` | Block requests from the signed introducer for this identity, including future requests. |
+
+A dishonest introducer could substitute the opposite person's keys.
+Check the full verified introducer identity before accepting. Both
+recipients must separately consent and explicitly trust that introducer.
+The commands cannot issue owner permission for an agent or select a
+private identity. An acceptance cannot replace a private reservation.
+
+The list returns `requests` with `request`, `introducer`, `expires_ms` and
+`approved` in that order in tab-separated plain mode. `next` and its
+opaque cursor form a separate plain record. Pass `next` as `after` even
+on an empty page. Restart the scan to see concurrent inserts. Keep
+references and cursors local. The decision operations take `request`,
+and acceptance requires `trust_introducer`. Success returns an empty
+object. Missing local requests return `not_found`, malformed input
+and invalid choices return `invalid_argument`, and helper calls return
+`sub_identity`. Listing, retrying a saved decision or restarting never
+grants new consent.
+
 ### Private identities for introductions
 
 The [provisioning library](../crates/daemon/src/introduction.rs) can

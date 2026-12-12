@@ -509,3 +509,26 @@ pub struct ChannelPolicy {
     /// their helpers.
     pub operator_retraction: bool,
 }
+
+/// One local request awaiting a choice or still open to withdrawal.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct IntroductionRequest {
+    /// The recipient approved this request and can still withdraw.
+    pub approved: bool,
+    /// Stable local reference to this exact signed request.
+    pub request: String,
+    /// Verified signing identity of the introducer.
+    pub introducer: String,
+    /// Exclusive deadline in Unix milliseconds.
+    pub expires_ms: u64,
+}
+
+/// A bounded scan of the primary identity's introduction requests.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct IntroductionPage {
+    /// Pending requests and withdrawable approvals. A page can be empty before the scan ends.
+    pub requests: Vec<IntroductionRequest>,
+    /// Local continuation for the next scan, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+}

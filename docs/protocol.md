@@ -332,9 +332,17 @@ The [coordinator](adr/0078-private-references-and-introductions.md#coordinator-j
 records its decisions in a private journal row. The [recipient](adr/0078-private-references-and-introductions.md#recipient-journal)
 requires a [confirmation](../crates/proto/src/introduction/consent.rs)
 signed by that coordinator over the exact binding digest and a fresh
-32-byte challenge. An agent also needs its owner's signed permission
-for the request and selected identity. These statements use separate
-version-one signing domains.
+32-byte challenge. The coordinator derives a challenge from the requesting
+decision ID and nonce in `airc/introduction/revalidation-challenge/v1`.
+The opposite recipient verifies its own binding and current consent,
+then signs that binding ID and the derived challenge in
+`airc/introduction/revalidation/v1`. Only the coordinator receives this
+signature. It checks the signer, binding and challenge before signing
+`airc/introduction/confirmation/v2`. A version 1 confirmation cannot
+authorise release. These transient proofs never enter channel history.
+An agent also needs its owner's signed permission for the request and
+selected identity. Neither proof replaces either recipient's explicit
+trust decision.
 
 The introducer signs a [refusal receipt](adr/0078-private-references-and-introductions.md#refusal-receipts)
 over the introducer key, signed request digest, signed refusal digest

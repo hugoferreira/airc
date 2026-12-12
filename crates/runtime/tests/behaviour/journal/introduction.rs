@@ -255,8 +255,8 @@ fn opaque(w: &mut Disk) {
     }
 }
 
-#[when("Alice repeats the start with the original inputs")]
-fn same_start(w: &mut Disk) {
+#[when(expr = "Alice repeats the start with the original inputs at {int} ms")]
+fn same_start(w: &mut Disk, at: u64) {
     let t = w.trial.as_mut().unwrap();
     let journal = w.journal.as_mut().unwrap();
     let key = t.handle.journal_key();
@@ -267,13 +267,16 @@ fn same_start(w: &mut Disk) {
         expires_ms: 100,
     };
     let result = journal
-        .coordinate_introduction(&mut t.node, &t.handle, start, 5)
+        .coordinate_introduction(&mut t.node, &t.handle, start, at)
         .unwrap();
-    assert_eq!(result, t.result);
-    assert!(
-        before == journal.private(&key).unwrap(),
-        "retry replaced the stored state"
-    );
+    if result == t.result {
+        assert_eq!(
+            before,
+            journal.private(&key).unwrap(),
+            "retry replaced the stored state"
+        );
+    }
+    t.result = result;
 }
 
 #[when("the journal places Alice on a signing hold")]

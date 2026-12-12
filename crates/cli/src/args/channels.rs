@@ -518,6 +518,35 @@ pub(crate) enum ChannelGuideCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum ContactCommand {
+    /// Show pending introductions. A dishonest introducer could substitute contact keys.
+    Requests {
+        /// Continue a previous scan, including after an empty page.
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Approve sharing your primary contact. A dishonest introducer could substitute keys.
+    Accept {
+        /// The exact request from contact requests.
+        request: String,
+        /// Trust this full introducer identity to confirm keys for this exchange only.
+        #[arg(long, value_name = "IDENTITY")]
+        trust_introducer: String,
+    },
+    /// Decline a request or withdraw local consent before contact release.
+    Decline {
+        /// The local request reference.
+        request: String,
+    },
+    /// Silently dismiss a pending introduction.
+    Dismiss {
+        /// The local request reference.
+        request: String,
+    },
+    /// Block this request's introducer for the local identity, including future requests.
+    BlockIntroducer {
+        /// The local request reference.
+        request: String,
+    },
     /// Print the contact saved for this private identity by an introduction.
     /// Reads local state without contacting the peer.
     Introduced,

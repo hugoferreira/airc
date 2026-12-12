@@ -12,8 +12,12 @@ and [commitments](../../crates/proto/tests/features/commitments/pinned.feature)
 now run through the Protocol runner, along with
 [group targets and profiles](../../crates/proto/tests/features/content)
 and [delegation chains](../../crates/proto/tests/features/delegation/chains.feature). [Crypto](../../crates/crypto/tests/features)
-covers all production suites, registry, display and hybrid vectors.
-The remaining protocol families and later fingerprint cases remain open.
+covers all production suites, registry, display, hybrid vectors and
+[fingerprints](../../crates/crypto/tests/features/keys/fingerprints.feature).
+Protocol also covers [revisions](../../crates/proto/tests/features/content/revisions.feature)
+and [sealing](../../crates/proto/tests/features/keys/sealing.feature).
+Wire compatibility, canonical encoding, migration and other native
+Protocol cases remain open.
 
 ## Context
 
@@ -105,6 +109,12 @@ an internal encoding helper. Both crates gain
 is checked at run time.
 
 ## Verification
+
+On macOS, 488 Protocol scenarios and 45 Crypto scenarios passed. Select
+`revisions` and `sealing` with `cargo xtask scenario proto`, and
+`fingerprints` with `cargo xtask scenario crypto`. The [migration
+record](../crate-behaviour-migration.md#crypto) describes the independent
+fingerprint check and the original assertions retained in these families.
 
 `cargo test --locked -p airc-proto` and
 `cargo test --locked -p airc-crypto --all-features` run the native

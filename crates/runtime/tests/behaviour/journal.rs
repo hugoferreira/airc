@@ -254,7 +254,31 @@ fn record(w: &mut Disk, kind: String) {
     driver::record(w.journal.as_mut().unwrap(), &mut node, slice).unwrap();
     w.records.extend_from_slice(slice);
 }
-#[then(expr = "the journal tail has {int} records")]
+#[when("the journal refuses the second write of the next mixed batch")]
+fn interrupted_batch(w: &mut Disk) {
+    let db = rusqlite::Connection::open(w.paths.journal()).unwrap();
+    let previous: i64 = db
+        .query_row("SELECT count(*) FROM records", [], |row| row.get(0))
+        .unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER refuse_second BEFORE INSERT ON records
+         WHEN (SELECT count(*) FROM records) = {}
+         BEGIN SELECT RAISE(ABORT, 'second write refused'); END;",
+        previous + 1
+    ))
+    .unwrap();
+    let (mut node, _) = seeded_node(b"records");
+    w.failure = driver::record(w.journal.as_mut().unwrap(), &mut node, &batch()).err();
+}
+
+#[then("the driver reports the refused write")]
+fn refused_batch(w: &mut Disk) {
+    assert!(
+        matches!(&w.failure, Some(Error::Store(error)) if error.to_string().contains("second write refused"))
+    );
+}
+
+#[then(expr = "the journal tail has {int} record(s)")]
 fn count(w: &mut Disk, n: usize) {
     assert_eq!(w.contents.as_ref().unwrap().records.len(), n);
 }

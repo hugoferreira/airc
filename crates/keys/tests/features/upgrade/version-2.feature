@@ -21,6 +21,9 @@ Feature: Peer authentication for version 2 identities
         | post-quantum | clear       |
         | post-quantum | sealed      |
         | post-quantum | credentials |
+        | hybrid       | clear       |
+        | hybrid       | sealed      |
+        | hybrid       | credentials |
 
     Scenario: An explicit upgrade handles clear storage
       Given a version 2 classic identity in clear storage
@@ -39,8 +42,13 @@ Feature: Peer authentication for version 2 identities
       And the original key file is unchanged
       And there is no upgrade backup
 
-    Scenario: Opening replaces the old credential
-      Given a version 2 classic identity in credentials storage
+    Scenario Outline: Opening replaces the old <suite> credential
+      Given a version 2 <suite> identity in credentials storage
       When I open the keys
-      Then the credential reference has changed
-      And the store has 1 entries
+      Then the new credential replaces the old one after directory sync
+
+      Examples:
+        | suite        |
+        | classic      |
+        | post-quantum |
+        | hybrid       |

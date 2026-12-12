@@ -10,6 +10,10 @@ Finish archive and deletion cleanup first, then protect third-party
 references in DMs. Continue with MCP delivery and GitLab admission.
 Run [release checks](#updates) alongside this work.
 
+Archive and deletion (0075) proceeds separately. The coordinated work on
+introductions and delivery follows 0078, 0074, then [test coverage](#test-coverage-and-development-tools)
+in the order 0042, 0053, 0045 and 0054.
+
 ### ADR priorities
 
 The [ADR index](adr/README.md) lists 33 proposals. The plan
@@ -22,8 +26,8 @@ similar impact, finish the work closest to verified completion first.
 | Order | ADR | Impact | Progress | Next milestone |
 |---|---|---|---|---|
 | 1 | [0075 Archive and deletion](adr/0075-owner-channel-archive-and-deletion.md) | **Critical**. Older copies can retain deleted content. | Clients distinguish proof receipt from signed archive and deletion claims. Neither establishes erasure. A [simulated partition](../crates/node/tests/features/sim/lifecycle/partition.feature) verified that a member and mailbox resolve competing archives and prefer deletion with the owner offline. A [former member](../crates/node/tests/features/sim/lifecycle/exchange.feature) at a new simulated endpoint received deletion from a restarted reader with the owner offline. Loopback checks covered archive backfill, restores on both sides of deletion and [mixed-version deletion](adr/0075-owner-channel-archive-and-deletion.md#verification) with either peer upgrading. Loopback tests verified recovery on both sides of tombstone commit and after the purge checkpoint. [Full and compact invitations](adr/0075-owner-channel-archive-and-deletion.md#proof-only-invitations) stayed pending with another holder online until the issuer returned. Deletion cleared join progress and stale records blocked backup. After deletion and restart, the issuer removed the expired compact verifier and served the proof through a second invitation. With the issuer offline, the invitee discarded the expired compact token and retained the pending archive across restart. A CLI backup racing deletion captured the open group or returned a retryable error. A [sponsored mailbox](adr/0075-owner-channel-archive-and-deletion.md#peer-delivery-and-durable-backfill) at its storage ceiling accepted deletion and delivered it after restart with the owner offline. [Daemon check](daemon.md#backup-and-restore) flags ambiguous temporary files for manual review. | Verify deletion after upgrading a peer that predates lifecycle proofs. |
-| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. [Recipient journals](adr/0078-private-references-and-introductions.md#recipient-journal) recovered consent and contacts. The chosen identities exchanged simulated DMs in all three suites. A [provisioned private identity](adr/0078-private-references-and-introductions.md#private-identity-provisioning) recovered its peer contact from backup and exchanged DMs over loopback. | Expose recovered requests to clients. Add rollback checks, authenticated delivery and consent controls before enabling introductions. |
-| 3 | [0074 MCP message delivery](adr/0074-mcp-message-delivery.md) | **High**. Agents need to complete assigned work with MCP alone. | Codex and Claude Code [completed prompted workflows](adr/0074-mcp-message-delivery.md#tool-only-trials) as primary and helper. Neither subscribed to the inbox. | Verify autonomous wake-up separately from stdio delivery, including busy and disconnected sessions and thread and identity checks. |
+| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. [Recipient journals](adr/0078-private-references-and-introductions.md#recipient-journal) recovered consent and contacts. The chosen identities exchanged simulated DMs in all three suites. A [provisioned private identity](adr/0078-private-references-and-introductions.md#private-identity-provisioning) recovered its peer contact from backup and exchanged DMs over loopback. | The [local controls](daemon.md#local-introduction-requests) recover requests and approvals. Verify authenticated delivery, partial delivery, recovery across multiple stale journals and private identity controls before enabling introductions. |
+| 3 | [0074 MCP message delivery](adr/0074-mcp-message-delivery.md) | **High**. Agents need to complete assigned work with MCP alone. | Codex and Claude Code [completed prompted workflows](adr/0074-mcp-message-delivery.md#tool-only-trials) as primary and helper. Neither subscribed to the inbox. Ten [stdio cases](../crates/cli/tests/mcp/inbox_resources.rs) passed, including due reminders across reconnect and separate helper revisions. | Verify autonomous wake-up separately from stdio delivery, including busy and disconnected sessions and thread and identity checks. |
 | 4 | [0071 GitLab admission](adr/0071-company-gitlab-channel-admission.md) | **Medium**. Teams using GitLab need operator review. Ordinary grants and invitations remain available. | Revised workflow implemented in [PR #6](https://github.com/hugoferreira/airc/pull/6). | Integrate the revision and rehearse it on the destination GitLab instance. The earlier live trial covered a different revision. |
 
 Before releasing archive and deletion, test peers that predate lifecycle
@@ -76,8 +80,10 @@ behaviour fails the scenario.
 
 | Priority | ADRs | Progress and next step |
 |---|---|---|
-| High | [0054 Mutation testing](adr/0054-mutation-testing.md) | The [workflow](../.github/workflows/mutations.yml) checks affected patches on changes and generates Store and Protocol mutants weekly. All five patch jobs passed on [master](https://github.com/hugoferreira/airc/actions/runs/48970328582). Verify the pull request and scheduled runs and classify new misses. |
-| High | [0053 Protocol and crypto](adr/0053-proto-and-crypto-behaviour-tests.md) | Crypto covers production suites and hybrid vectors. Protocol covers signing, pinned commitments, mentions, profiles and delegation chains. Continue with Protocol revisions, sealing, wire formats and migration, and Crypto fingerprints. |
+| High | [0042 Key storage](adr/0042-keys-behaviour-tests.md#verification) | All 40 scenarios and the two-writer test passed on macOS. All three suites cover upgrades and rotation across storage modes. Verify the old credential survives replacement on systems without directory sync. |
+| High | [0053 Protocol and crypto](adr/0053-proto-and-crypto-behaviour-tests.md#verification) | 488 Protocol and 45 Crypto scenarios passed, including revisions, sealing and five independently checked fingerprints. Continue with wire compatibility, canonical encoding, migration and the remaining native Protocol cases. |
+| High | [0045 Runtime](adr/0045-runtime-behaviour-tests.md#journal-evidence) | 106 journal and five outbox scenarios passed. A failed second insert left the previous event intact. A retention change between chats checkpointed both. Power loss remains unverified. Keep the concurrent rehearsal and benchmarks in Rust. |
+| High | [0054 Mutation testing](adr/0054-mutation-testing.md#verification) | All five patch jobs passed on [master](https://github.com/hugoferreira/airc/actions/runs/48970328582) and a [pull request](https://github.com/hugoferreira/airc/actions/runs/48971084031). All 167 patches applied. Ten new patches each failed their intended scenarios locally. [Fingerprint mutants](crate-behaviour-migration.md#crypto) exposed a limit on observing cleanup after drop. Verify the scheduled generator and classify its misses. |
 | Medium | [0040 Integration](adr/0040-integration-behaviour-tests.md) · [0048 MCP](adr/0048-mcp-behaviour-tests.md) · [0046 Desktop](adr/0046-gui-behaviour-tests.md) | Native integration baselines passed. Start MCP task exchange independently. For the desktop pilot, first migrate notification tests or record why they stay in Rust. |
 | Medium | [0050 CLI](adr/0050-cli-behaviour-tests.md) · [0049 Mailbox](adr/0049-mailbox-behaviour-tests.md) · [0051 Local API](adr/0051-api-behaviour-tests.md) · [0052 Network](adr/0052-net-behaviour-tests.md) | The CLI already runs watch, ignore and compact-sharing scenarios. Start the migration with membership. Migrate the other suites as their paths change. |
 | Medium | [0077 Journal fixtures](adr/0077-canonical-journal-fixtures.md) | Pilot [first-unread navigation](#reusable-journal-fixtures) in a test and a window alongside the migrations. Existing suites can continue using their own fixtures. |
@@ -435,8 +441,8 @@ provisioned a separate protected identity and blank profile for Cedar.
 Bob and Cedar exchanged messages over loopback and read them after a
 restart. The fixture still carries the introduction evidence and supplies
 addresses. [ADR 0078](adr/0078-private-references-and-introductions.md)
-still needs authenticated introduction delivery and recovery from stale
-backups. The private journal now contains the verified peer contact
+still needs authenticated introduction delivery and recovery when
+multiple backups lose the same withdrawal. The private journal now contains the verified peer contact
 before first launch. A retry checks the existing record, and a restored
 backup returned the same [contact](daemon.md#private-identities-for-introductions).
 A [process test](../crates/cli/tests/mcp/introduced_contact.rs) recovered
@@ -449,8 +455,25 @@ cannot reopen a missing refusal. Journal 36 stores [signed refusal receipts](adr
 [Recipient scenarios](../crates/runtime/tests/features/journal/recording/recipient.feature)
 verified both orders of a withdrawal racing the second approval. A failed
 write and a lost reply remained retryable after restart. The fixtures
-pass the evidence directly. Expose current requests to clients and add
-consent operations, suggestions and desktop controls.
+pass the evidence directly. [Revalidation](protocol.md#introduction-evidence)
+requires the opposite recipient's current approval on every release or
+retry. 43 Runtime and 16 Protocol introduction scenarios passed,
+including restoring Alice or Charlie separately, racing a block, rejecting
+an earlier challenge and retaining expiry through a signing hold.
+A late signed withdrawal from either recipient ends future confirmations
+with or without a receipt. Both cases failed before the decision and
+receipt paths shared the same check. A confirmation already
+in flight can still arrive. Simultaneous rollback and a local
+withdrawal lost before anyone else records it remain open.
+
+[Process tests](../crates/cli/tests/mcp/introduced_contact.rs) seed signed
+requests offline. CLI and MCP list pending requests and withdrawable
+approvals. CLI primary acceptance requires the full introducer identity
+for that specific request. Both legs still require explicit trust.
+All four process tests and 11 daemon introduction scenarios passed on
+macOS. They cover helper refusal, expiry, unrelated rows, crash recovery,
+withdrawal, dismissal and blocking. Add live delivery, owner permission
+and private identity controls, suggestions and the desktop workflow.
 
 ### Open design questions
 

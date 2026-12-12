@@ -48,8 +48,10 @@ with a link to the Rust binding for each runner.
 | Given | `^a journal containing (an invalid record\|a corrupt suffix\|a flat file\|a legacy sibling)$` | [Runtime](../behaviour/journal.rs) |
 | Then | `^opening reports a (malformed journal\|store error)$` | [Runtime](../behaviour/journal.rs) |
 | When | `^the driver records (an envelope\|a fork\|a renewal\|all three kinds together\|nothing)$` | [Runtime](../behaviour/journal.rs) |
-| Then | `the journal tail has {int} records` | [Runtime](../behaviour/journal.rs) |
+| Then | `the journal tail has {int} record(s)` | [Runtime](../behaviour/journal.rs) |
 | Then | `the journal tail matches the driver records in order` | [Runtime](../behaviour/journal.rs) |
+| When | `the journal refuses the second write of the next mixed batch` | [Runtime](../behaviour/journal.rs) |
+| Then | `the driver reports the refused write` | [Runtime](../behaviour/journal.rs) |
 
 ## Recorded history
 
@@ -68,6 +70,8 @@ with a link to the Rust binding for each runner.
 | Then | `the database stays below three times the held bytes and the WAL within one MiB` | [Runtime](../behaviour/journal/history.rs) |
 | When | `the driver sets the retention cutoff to {int}` | [Runtime](../behaviour/journal/history.rs) |
 | Then | `the restored retention cutoff is {int}` | [Runtime](../behaviour/journal/history.rs) |
+| When | `the driver records two chats with a retention cutoff of {int} between them` | [Runtime](../behaviour/journal/history.rs) |
+| Then | `both chats after the cutoff survive in order` | [Runtime](../behaviour/journal/history.rs) |
 | When | `^the driver records up to one before the (minimum\|proportional) checkpoint interval$` | [Runtime](../behaviour/journal/history.rs) |
 | Then | `all messages since the checkpoint remain in the tail` | [Runtime](../behaviour/journal/history.rs) |
 | When | `the driver records one more chat` | [Runtime](../behaviour/journal/history.rs) |
@@ -106,7 +110,7 @@ with a link to the Rust binding for each runner.
 | Given | `the journal refuses the next introduction update` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `the failed write yields no bindings` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `the journal and WAL contain neither recipient key nor the first request nonce` | [Runtime](../behaviour/journal/introduction.rs) |
-| When | `Alice repeats the start with the original inputs` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Alice repeats the start with the original inputs at {int} ms` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `the journal places Alice on a signing hold` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `the hold prevents a commitment` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `Alice resumes the introduction at {int} ms` | [Runtime](../behaviour/journal/introduction.rs) |
@@ -137,6 +141,11 @@ with a link to the Rust binding for each runner.
 | Given | `Charlie approves using Cedar and Alice obtains both approvals` | [Runtime](../behaviour/journal/recipient.rs) |
 | When | `Charlie withdraws locally before receiving the binding` | [Runtime](../behaviour/journal/recipient.rs) |
 | Then | `a stale withdrawal cannot claim to have closed a committed exchange` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `restoring Alice before the withdrawal cannot make Bob release his contact` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `Alice refuses delivery after Charlie restores the earlier approval` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `Alice refuses Charlie's earlier answer to Bob's new challenge` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `a signing hold or a concurrent block stops Charlie answering Alice` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `Alice cannot confirm at the deadline or after restart with an earlier clock` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `Alice records expiry while held and cannot resume delivery after clock reversal` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `a hold delays the receipt and each refusal needs its own proof` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Given | `Alice has sent Bob the second request and awaits his decision` | [Runtime](../behaviour/journal/recipient/receipt.rs) |

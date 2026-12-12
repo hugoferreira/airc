@@ -2193,6 +2193,26 @@ source: crates/cli/tests/mcp.rs
     {
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Lists pending requests and withdrawable approvals for the primary identity. Records expiry locally. Continue with after set to next even on empty pages. Local references only. No consent or contact exchange. A dishonest introducer could substitute keys.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "Local continuation returned by the previous page.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "introduction_requests"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": true

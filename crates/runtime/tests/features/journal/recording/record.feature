@@ -31,3 +31,23 @@ Feature: Driver records
       Then the journal holds a current checkpoint
       And the journal tail has 0 records
       And the restored retention cutoff is 42
+
+    Scenario: A retention change between two chats checkpoints the entire event
+      Given a driver recording a new group
+      When the driver records two chats with a retention cutoff of 42 between them
+      And I open the journal
+      Then the journal holds a current checkpoint
+      And the journal tail has 0 records
+      And the restored retention cutoff is 42
+      And both chats after the cutoff survive in order
+
+  Rule: An interrupted append cannot commit part of a driver event
+
+    Scenario: The second write in a batch fails
+      When I open the journal
+      And the driver records a renewal
+      And the journal refuses the second write of the next mixed batch
+      Then the driver reports the refused write
+      When I open the journal
+      Then the journal tail has 1 record
+      And the journal tail matches the driver records in order

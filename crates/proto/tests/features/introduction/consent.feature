@@ -10,6 +10,8 @@ Feature: Trust in one private introduction
       And only the opposite recipient opens each relayed contact
       And a different introducer cannot replace the binding
       And a refusal receipt binds Alice to the exact negative decision
+      And a coordinator-only version 1 confirmation cannot authorise contact release
+      And Alice needs the opposite signature for the exact binding and fresh challenge
       And Alice cannot open the intended second request with a different salt
       And a signed choice inconsistent with the committed identity prevents disclosure
 

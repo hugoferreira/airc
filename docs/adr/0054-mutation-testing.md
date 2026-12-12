@@ -8,11 +8,13 @@ runs patches kept in [Crypto](../../crates/crypto/tests/mutations),
 [Daemon](../../crates/daemon/tests/mutations), [Node](../../crates/node/tests/mutations),
 [Protocol](../../crates/proto/tests/mutations), [Runtime](../../crates/runtime/tests/mutations),
 [State](../../crates/state/tests/mutations) and [Store](../../crates/store/tests/mutations).
-The [measured runs](#verification) cover generated mutants in Store and
-Protocol. The [workflow](../../.github/workflows/mutations.yml) implements
+The [measured runs](#verification) cover generated mutants in Store, Protocol
+and Crypto. The [workflow](../../.github/workflows/mutations.yml) implements
 the [trigger policy](#when-to-run). The first [push to master](https://github.com/hugoferreira/airc/actions/runs/48970328582)
-passed all five package checks. The scheduled generator and pull request
-trigger still need hosted verification.
+passed all five package checks. All five also passed on a
+[pull request](https://github.com/hugoferreira/airc/actions/runs/48971084031)
+at `29885a7d`, with the generated job skipped as intended. The scheduled
+generator still needs hosted verification.
 
 ## Context
 
@@ -145,6 +147,24 @@ Neither source shows that all behaviour is covered. A behaviour with no
 patch and no generated mutant has no evidence.
 
 ## Verification
+
+On 2026-12-12 all 167 patches applied. From passing baselines in a
+disposable macOS source copy, `cargo xtask mutate` reported the intended
+scenario failures for ten additional rules.
+
+| Package | Change detected by the scenarios |
+|---|---|
+| Crypto | Omit the suite from the peer fingerprint. |
+| Keys | Reverse the directory sync condition for retiring the previous credential. |
+| Protocol | Exclude the last valid edit millisecond, check only the presence of a retraction target, or omit the recipient from both sides of a wrap. |
+| Runtime | Commit individual records, check only the first record for retention, forget expiry during a hold, accept a previous challenge, or leave delivery open for a late signed decline without a receipt. |
+
+A single-worker `cargo mutants -p airc-crypto -f crates/crypto/src/fingerprint.rs`
+run generated ten changes. Constant zero or one output bytes and empty
+debug output were caught. Six replacements could not build because
+`KeyFingerprint` and `CompactSecret` lack `Default`. Removing the drop
+handler survived. The [Crypto migration record](../crate-behaviour-migration.md#crypto)
+records that observation limit. No change timed out.
 
 Recorded on 2026-12-10, on macOS:
 

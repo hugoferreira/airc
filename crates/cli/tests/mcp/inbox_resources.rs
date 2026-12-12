@@ -624,3 +624,112 @@ fn inline_updates_coexist_with_a_tool_wait_and_reconnect_preserves_unread_work()
     sender.stop();
     receiver.stop();
 }
+
+#[test]
+fn a_due_reminder_survives_reconnect_without_waking_the_addressed_inbox() {
+    let (mut sender, mut receiver, channel) = pair(("reminder-sender", "reminder-receiver"));
+    let message = publish(&sender, &receiver, &channel, "remember me");
+    let mut client = start_inline(&receiver, &["mcp"]);
+    let unread = snapshot(&mut client);
+    client.call(
+        "ack",
+        json!({"channel":channel,"position":unread["items"][0]["position"]}),
+    );
+    let baseline = snapshot(&mut client);
+    assert_eq!(baseline["items"], json!([]));
+    let subscription = listen(&mut client);
+    client.call(
+        "save",
+        json!({"channel":channel,"message":message,"remind_ms":1}),
+    );
+    assert_eq!(
+        client.call("wait", json!({"wait_ms":100}))["reminders"][0]["message"],
+        message
+    );
+    assert_eq!(
+        client.call(
+            "inbox_wait",
+            json!({"revision":baseline["revision"],"wait_ms":40})
+        )["changed"],
+        false
+    );
+    assert_eq!(snapshot(&mut client), baseline);
+    quiet(&mut client);
+    let next = publish(&sender, &receiver, &channel, "new mention");
+    observe(&mut client, Some(subscription));
+    assert_eq!(client.close(), 0);
+    let mut fresh = Mcp::start(&receiver);
+    let inbox = fresh.call("inbox", json!({}));
+    assert_eq!(items(&inbox, "items").len(), 1);
+    assert_eq!(inbox["items"][0]["message"], next);
+    assert_eq!(
+        fresh.call("wait", json!({}))["reminders"][0]["message"],
+        message
+    );
+    fresh.call(
+        "save",
+        json!({"channel":channel,"message":message,"remove":true}),
+    );
+    assert_eq!(fresh.call("inbox", json!({})), inbox);
+    assert_eq!(fresh.close(), 0);
+    sender.stop();
+    receiver.stop();
+}
+
+#[test]
+fn an_inbox_revision_cannot_transfer_another_helpers_unread_work() {
+    let mut party = Party::new("split-inboxes");
+    party.start();
+    let channel = text(&party.json(&["channel", "create", "work"]), "channel");
+    let mut owner = Mcp::start(&party);
+    let mut helper = || {
+        text(
+            &owner.call("create_sub", json!({"channel":channel})),
+            "identity",
+        )
+    };
+    let first = helper();
+    let second = helper();
+    let mut a = start_inline(&party, &["mcp", "--helper", &first]);
+    let mut b = start_inline(&party, &["mcp", "--helper", &second]);
+    assert_eq!(a.call("status", json!({}))["identity"], first);
+    assert_eq!(b.call("status", json!({}))["identity"], second);
+    let initial = snapshot(&mut b);
+    let other = snapshot(&mut a);
+    assert_ne!(initial["revision"], other["revision"]);
+    let listen_a = listen(&mut a);
+    let listen_b = listen(&mut b);
+    let sent = owner.call(
+        "send",
+        json!({"channel":channel,"text":"first only","mentions":[first]}),
+    );
+    observe(&mut a, Some(listen_a));
+    let pending = snapshot(&mut a);
+    assert_eq!(pending["items"][0]["message"], sent["id"]);
+    quiet(&mut b);
+    assert_eq!(
+        b.call(
+            "inbox_wait",
+            json!({"revision":pending["revision"],"wait_ms":100})
+        ),
+        json!({"changed":true,"revision":initial["revision"]})
+    );
+    assert_eq!(snapshot(&mut b), initial);
+    let other = owner.call(
+        "send",
+        json!({"channel":channel,"text":"second only","mentions":[second]}),
+    );
+    observe(&mut b, Some(listen_b));
+    let second_page = snapshot(&mut b);
+    assert_eq!(items(&second_page, "items").len(), 1);
+    assert_eq!(second_page["items"][0]["message"], other["id"]);
+    quiet(&mut a);
+    assert_eq!(a.close(), 0);
+    let mut fresh = Mcp::start_helper(&party, &first);
+    assert_eq!(fresh.call("status", json!({}))["identity"], first);
+    assert_eq!(fresh.call("inbox", json!({})), pending);
+    assert_eq!(fresh.close(), 0);
+    assert_eq!(b.close(), 0);
+    assert_eq!(owner.close(), 0);
+    party.stop();
+}

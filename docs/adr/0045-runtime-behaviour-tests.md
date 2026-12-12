@@ -106,6 +106,13 @@ then the runtime crate tests. Review each binding against its step text.
 The [journal runner](../../crates/runtime/tests/behaviour/journal.rs)
 drives `record` for ordinary appends, empty events, a retraction and a
 retention change. It compares restored state and reads in three rounds.
+Two more [recording scenarios](../../crates/runtime/tests/features/journal/recording/record.feature)
+exercise mixed batches. SQLite aborts the second insert after an earlier
+event committed. The driver reports that fault and reopening recovers
+only the earlier renewal. A retention change between chats checkpoints
+the entire event. The cutoff and both messages in order survive with an
+empty tail. These checks cover statement failure and ordinary reopening.
+Power loss during a write needs separate verification.
 The interval cases observe the tail immediately before and after the
 minimum and proportional boundaries. A SQLite reader pins the WAL during
 background compaction. A failed synchronous attempt joins the worker.

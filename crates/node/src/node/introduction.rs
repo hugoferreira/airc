@@ -12,9 +12,10 @@ use sealed::Sealed;
 
 use airc_crypto::{Digest, KeyFingerprint, PublicKey, Registry, SecretKey, Suite, SymmetricKey};
 use airc_proto::introduction::{
-    Binding, Confirmation, Decision, Leg, Link, RefusalOutcome, RefusalReceipt, Request, bindings,
+    Binding, Confirmation, Decision, Leg, Link, RefusalOutcome, RefusalReceipt, Request,
+    Revalidation, bindings,
 };
-use airc_proto::{Error::Invalid, IdemKey, Signed, decode_strict, encode};
+use airc_proto::{Error::Invalid, IdemKey, Opened, Signed, decode_strict, encode};
 use serde::{Deserialize, Serialize};
 
 use super::{Error, Node};
@@ -87,8 +88,8 @@ pub enum Action<'a> {
         /// Exclusive expiry time for both requests.
         expires_ms: u64,
     },
-    /// An authenticated decision. A signed decline after acceptance is
-    /// a withdrawal, effective only before commitment.
+    /// A signed decision without a receipt. A decline stops further
+    /// delivery, preserving any prior commitment.
     Answer(&'a Signed<Decision>),
     /// Process a signed decline or withdrawal. Return a receipt for that
     /// leg only after the journal confirms the result. A signing hold
@@ -100,6 +101,8 @@ pub enum Action<'a> {
         decision: &'a Digest,
         /// Unpredictable nonce provided by this recipient.
         challenge: [u8; 32],
+        /// Start with None. Retry with the signed answer from the opposite leg.
+        revalidation: Option<&'a Signed<Revalidation>>,
     },
     /// Retrieve the pending request or the previously committed result.
     Resume,
@@ -117,6 +120,13 @@ pub enum Progress {
     Committed(Box<[Signed<Binding>; 2]>),
     /// Signed outcome of a refusal. Send only to the refusing participant.
     Receipt(Signed<RefusalReceipt>),
+    /// Send only to the opposite recipient. Do not forward the answer.
+    Revalidate {
+        /// The opposite recipient's own binding.
+        binding: Signed<Binding>,
+        /// Opaque challenge scoped to this release attempt.
+        challenge: Digest,
+    },
     /// Response to a challenge. Send only to the requesting leg.
     Confirmed {
         /// Previously committed binding.
@@ -137,7 +147,7 @@ pub enum Closure {
     Withdrawn,
     /// The delivery deadline passed before both participants agreed.
     Expired,
-    /// Both approvals committed, but the deadline for delivery has passed.
+    /// Both approvals committed. A deadline or signed withdrawal ended delivery.
     DeliveryExpired,
 }
 
@@ -173,6 +183,7 @@ enum Pending {
     Ready(Progress),
     Receipt(RefusalReceipt),
     Bind(Box<[Binding; 2]>),
+    Revalidate(Box<Binding>, Digest),
     Confirm(Box<Binding>, [u8; 32]),
 }
 
@@ -207,6 +218,10 @@ impl PreparedIntroduction<'_> {
                 self.secret,
                 self.registry,
             )?)),
+            Pending::Revalidate(value, challenge) => Ok(Progress::Revalidate {
+                binding: Signed::seal(&*value, self.secret, self.registry)?,
+                challenge,
+            }),
             Pending::Confirm(value, challenge) => {
                 let (binding, opened) = Signed::seal_opened(*value, self.secret, self.registry)?;
                 let proof = Signed::seal(
@@ -335,14 +350,9 @@ impl Node {
         previous: Option<&[u8]>,
         now_ms: u64,
     ) -> crate::Result<PreparedIntroduction<'_>> {
-        // A signed refusal can only close a pending exchange. A hold
-        // prevents creating requests and signing or replaying bindings.
-        if self.signing_hold().is_some() {
-            match action {
-                Action::Answer(answer) | Action::Refuse(answer)
-                    if answer.open(&self.registry)?.value.acceptance.is_none() => {}
-                _ => return Err(Error::SigningHeld),
-            }
+        let held = self.signing_hold().is_some();
+        if held && previous.is_none() {
+            return Err(Error::SigningHeld);
         }
         let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
         self.verify_current_delegation(&local.chain, actor, None, now_ms)?;
@@ -410,21 +420,36 @@ impl Node {
         {
             return Err(Invalid("introduction retry changes the request").into());
         }
+        // Record a deadline even under a signing hold. Before the deadline
+        // only a refusal can advance the exchange while signing is held.
+        if exchange.closed().is_none() && now_ms >= first.value.expires_ms {
+            if exchange.committed() {
+                exchange.delivery_expired = true;
+            } else {
+                exchange.close(Closure::Expired, &self.registry)?;
+            }
+        }
         if exchange.closed().is_none() {
-            if now_ms >= first.value.expires_ms {
-                if exchange.committed() {
-                    exchange.delivery_expired = true;
-                } else {
-                    exchange.close(Closure::Expired, &self.registry)?;
+            match action {
+                Action::Answer(signed) => {
+                    let answer = signed.open(&self.registry)?;
+                    if answer.value.acceptance.is_none() {
+                        exchange.refusal(answer, &self.registry)?;
+                    } else if held {
+                        return Err(Error::SigningHeld);
+                    } else {
+                        exchange.accept(signed, &answer, now_ms, &local.secret, &self.registry)?;
+                    }
                 }
-            } else if let Action::Answer(answer) = &action {
-                exchange.answer(answer, now_ms, &local.secret, &self.registry)?;
+                Action::Refuse(_) => {}
+                _ if held => return Err(Error::SigningHeld),
+                _ => {}
             }
         }
         let pending = if let Action::Refuse(answer) = action {
             self.require_current_signer(actor)?;
-            let receipt = exchange.refusal(answer, &self.registry)?;
-            if self.signing_hold().is_some() {
+            let receipt = exchange.refusal(answer.open(&self.registry)?, &self.registry)?;
+            if held {
                 // A hold must never turn a late refusal into signed bindings.
                 Pending::Ready(Progress::Closed(
                     exchange.closed().ok_or(Error::SigningHeld)?,
@@ -439,13 +464,24 @@ impl Node {
                     Action::Confirm {
                         decision,
                         challenge,
+                        revalidation,
                     },
                 ) => {
-                    let own = (*pair)
-                        .into_iter()
-                        .find(|binding| &binding.decision == decision)
-                        .ok_or(Invalid("unrelated introduction challenge"))?;
-                    Pending::Confirm(Box::new(own), challenge)
+                    let [a, b] = *pair;
+                    let (own, opposite, recipient) = if &a.decision == decision {
+                        (a, b, &exchange.intended)
+                    } else if &b.decision == decision {
+                        (b, a, &first.value.recipient)
+                    } else {
+                        return Err(Invalid("unrelated introduction challenge").into());
+                    };
+                    let check = Revalidation::challenge(decision, &challenge, &self.registry)?;
+                    if let Some(proof) = revalidation {
+                        Revalidation::verify(proof, recipient, &opposite, &check, &self.registry)?;
+                        Pending::Confirm(Box::new(own), challenge)
+                    } else {
+                        Pending::Revalidate(Box::new(opposite), check)
+                    }
                 }
                 (
                     Pending::Ready(Progress::First(_) | Progress::Second(_)),
@@ -514,10 +550,9 @@ impl Exchange {
     // identity, acceptance, delivery status or reason for closing.
     fn refusal(
         &mut self,
-        signed: &Signed<Decision>,
+        answer: Opened<Decision>,
         registry: &Registry,
     ) -> crate::Result<RefusalReceipt> {
-        let answer = signed.open(registry)?;
         let first = self.first.open(registry)?;
         let issued = if answer.value.recipient == first.value.recipient {
             answer.value.request == first.id
@@ -534,6 +569,9 @@ impl Exchange {
             return Err(Invalid("expected a refusal of an issued introduction request").into());
         }
         let outcome = if self.committed() {
+            // A late withdrawal cannot undo commitment. End delivery early
+            // so restoring the withdrawing recipient cannot release a contact.
+            self.delivery_expired = true;
             RefusalOutcome::AlreadyCommitted
         } else {
             if self.closed().is_none() {
@@ -558,39 +596,35 @@ impl Exchange {
         })
     }
 
-    fn answer(
+    fn accept(
         &mut self,
         signed: &Signed<Decision>,
+        answer: &Opened<Decision>,
         now_ms: u64,
         secret: &SecretKey,
         registry: &Registry,
     ) -> crate::Result<()> {
-        let answer = signed.open(registry)?;
         let first = self.first.open(registry)?;
         let to_first =
             answer.value.request == first.id && answer.value.recipient == first.value.recipient;
         match &mut self.phase {
             Phase::First if to_first => {
-                if answer.value.acceptance.is_none() {
-                    self.close(Closure::Declined, registry)?;
-                } else {
-                    let next = Leg {
-                        request: &self.first,
-                        decision: signed,
-                    }
-                    .second_request(
-                        self.intended.clone(),
-                        self.nonce,
-                        &self.salt,
-                        now_ms,
-                        registry,
-                    )?;
-                    self.phase = Phase::Second {
-                        approval: signed.clone(),
-                        request: Signed::seal(&next, secret, registry)?,
-                        commitment: None,
-                    };
+                let next = Leg {
+                    request: &self.first,
+                    decision: signed,
                 }
+                .second_request(
+                    self.intended.clone(),
+                    self.nonce,
+                    &self.salt,
+                    now_ms,
+                    registry,
+                )?;
+                self.phase = Phase::Second {
+                    approval: signed.clone(),
+                    request: Signed::seal(&next, secret, registry)?,
+                    commitment: None,
+                };
             }
             Phase::Second {
                 approval,
@@ -598,9 +632,7 @@ impl Exchange {
                 commitment,
             } => {
                 if to_first {
-                    if answer.value.acceptance.is_none() && commitment.is_none() {
-                        self.close(Closure::Withdrawn, registry)?;
-                    } else if answer.id != approval.open(registry)?.id {
+                    if answer.id != approval.open(registry)?.id {
                         return Err(Invalid("first introduction decision already committed").into());
                     }
                     return Ok(());
@@ -616,8 +648,6 @@ impl Exchange {
                             Invalid("second introduction decision already committed").into()
                         );
                     }
-                } else if answer.value.acceptance.is_none() {
-                    self.close(Closure::Declined, registry)?;
                 } else {
                     // pending() must validate both decisions before any bytes are saved.
                     *commitment = Some(signed.clone());

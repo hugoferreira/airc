@@ -500,3 +500,66 @@ fn receipt(w: &mut Protocol) {
     assert!(verify(&approval).is_err());
     assert!(RefusalReceipt::verify(&approval, c.first.leg(), &registry).is_err());
 }
+#[then("Alice needs the opposite signature for the exact binding and fresh challenge")]
+fn revalidation(w: &mut Protocol) {
+    use airc_proto::introduction::Revalidation;
+    let c = case(w);
+    let registry = Registry::default();
+    let [first, second] = c.result.as_ref().unwrap().as_ref().unwrap();
+    let (charlie, recipient) = key(c.suite, "Charlie");
+    let binding = Signed::seal(first, &key(c.suite, "Alice").0, &registry).unwrap();
+    let derive =
+        |decision: &airc_crypto::Digest, n| Revalidation::challenge(decision, &[n; 32], &registry);
+    let challenge = derive(&second.decision, 1).unwrap();
+    assert!(derive(&second.decision, 0).is_err());
+    let value = Revalidation {
+        recipient: recipient.clone(),
+        binding: binding.open(&registry).unwrap().id,
+        challenge: challenge.clone(),
+    };
+    let proof = Signed::seal(&value, &charlie, &registry).unwrap();
+    let verify =
+        |signer: &airc_crypto::PublicKey, binding: &Binding, challenge: &airc_crypto::Digest| {
+            Revalidation::verify(&proof, signer, binding, challenge, &registry)
+        };
+    verify(&recipient, first, &challenge).unwrap();
+    assert!(verify(&key(c.suite, "Bob").1, first, &challenge).is_err());
+    assert!(verify(&recipient, second, &challenge).is_err());
+    assert!(verify(&recipient, first, &derive(&first.decision, 1).unwrap()).is_err());
+    let next = derive(&second.decision, 2).unwrap();
+    assert!(verify(&recipient, first, &next).is_err());
+    let changed = Revalidation {
+        challenge: next.clone(),
+        ..value
+    };
+    let forged = Signed::from_parts(
+        airc_proto::encode(&changed).unwrap(),
+        proof.signature().clone(),
+    );
+    assert!(Revalidation::verify(&forged, &recipient, first, &next, &registry).is_err());
+}
+
+#[then("a coordinator-only version 1 confirmation cannot authorise contact release")]
+fn old_confirmation(w: &mut Protocol) {
+    use airc_proto::introduction::Confirmation;
+    let c = case(w);
+    let registry = Registry::default();
+    let (secret, introducer) = key(c.suite, "Alice");
+    let first = &c.result.as_ref().unwrap().as_ref().unwrap()[0];
+    let binding = Signed::seal(first, &secret, &registry).unwrap();
+    let proof = Confirmation {
+        introducer,
+        binding: binding.open(&registry).unwrap().id,
+        challenge: [1; 32],
+    };
+    let current = Signed::seal(&proof, &secret, &registry).unwrap();
+    Confirmation::verify(&current, &binding, &proof.challenge, &registry).unwrap();
+    let input = airc_proto::signing_input("airc/introduction/confirmation/v1", current.payload());
+    let signature = registry
+        .get(c.suite)
+        .unwrap()
+        .sign(&secret, &input)
+        .unwrap();
+    let old = Signed::from_parts(current.payload().to_vec(), signature);
+    assert!(Confirmation::verify(&old, &binding, &proof.challenge, &registry).is_err());
+}

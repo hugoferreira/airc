@@ -35,3 +35,12 @@
 | Then | `the published and fresh signatures verify` | [Crypto](../behaviour/vectors.rs) |
 | When | `^I change the composite (first component\|second component\|message\|suite\|length\|component count\|public point)$` | [Crypto](../behaviour/vectors.rs) |
 | Then | `^composite verification reports (invalid signature\|suite mismatch\|invalid key)$` | [Crypto](../behaviour/vectors.rs) |
+
+## Key fingerprints
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| When | `I fingerprint the peer authentication key` | [Crypto](../behaviour.rs) |
+| When | `^I derive the compact (invitation\|contact) verifier$` | [Crypto](../behaviour.rs) |
+| Then | `^the fingerprint is ([0-9a-f]+)$` | [Crypto](../behaviour.rs) |
+| Then | `debug output hides the compact secret` | [Crypto](../behaviour.rs) |
