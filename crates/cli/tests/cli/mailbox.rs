@@ -14,6 +14,7 @@ use airc_proto::{Envelope, Signed, TransportKind};
 use airc_state::Paths;
 use serde_json::Value;
 
+use super::journal;
 use crate::common::process::LineProcess;
 use crate::common::*;
 
@@ -119,16 +120,9 @@ impl Mailbox {
     /// Whether the mailbox's database or its write-ahead log contains
     /// `bytes`, read from the files as they are.
     fn stores(&self, bytes: &[u8]) -> bool {
-        let path = Paths::at(self.state.path()).journal();
-        let contains = |file: &[u8]| file.windows(bytes.len()).any(|window| window == bytes);
-        if contains(&std::fs::read(&path).unwrap()) {
-            return true;
-        }
-        match std::fs::read(path.with_extension("db-wal")) {
-            Ok(wal) => contains(&wal),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(error) => panic!("cannot inspect mailbox WAL: {error}"),
-        }
+        journal::any_file(&Paths::at(self.state.path()), |file| {
+            file.windows(bytes.len()).any(|window| window == bytes)
+        })
     }
 
     /// Waits until [`Mailbox::stores`] answers `expected` for `bytes`.
@@ -517,23 +511,7 @@ fn a_mailbox_discards_the_body_of_a_retracted_message() {
             .any(|item| item["id"] == spam)
     });
     bob.stop();
-    // The ciphertext as Bob's stopped daemon journaled it.
-    let id = parse_message(&spam).unwrap();
-    let (_journal, contents) = Journal::open(&Paths::at(&bob.dir)).unwrap();
-    let ciphertext = contents
-        .records
-        .iter()
-        .filter_map(airc_node::Stored::envelope)
-        .filter_map(|signed| airc_proto::Envelope::open(signed, &Registry::default()).ok())
-        .find(|opened| opened.id == id)
-        .and_then(|opened| {
-            opened
-                .envelope
-                .body
-                .sealed()
-                .map(|sealed| sealed.ciphertext.clone())
-        })
-        .unwrap();
+    let ciphertext = journal::chat_ciphertext(&Paths::at(&bob.dir), &spam);
     mailbox.until_stores(&ciphertext, true);
     alice.json(&["message", "retract", &channel, &spam, "--reason", "spam"]);
     // The mailbox holds no key: it checks the admin's authority from the

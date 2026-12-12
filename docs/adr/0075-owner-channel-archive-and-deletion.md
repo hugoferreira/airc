@@ -754,18 +754,20 @@ The scheduler determines which command reaches the daemon first.
 
 The [CLI interruption tests](../../crates/cli/tests/cli/runtime.rs) stop a
 loopback daemon without normal shutdown at three journal boundaries.
-Before the receipt append, the group reopened with its messages and the
-same deletion proof could be submitted again. After the append and after
-the purge checkpoint, the stopped journal reported the tombstone and
-pending cleanup. Both restarts refused reads while a desktop settings
-writer blocked cleanup. Neither restart needed the proof resubmitted.
+After an exit before the receipt append, the group reopened with its
+messages and accepted the same deletion proof on retry. After an exit
+immediately following the append or the purge checkpoint, the stopped
+journal reported the tombstone and pending cleanup. Backup refused to
+create its destination. On restart the daemon refused reads while a
+desktop settings writer blocked cleanup. Recovery used the committed
+proof without resubmission.
 
-After cleanup, no 16-byte fragment of the sampled chat ciphertext remained
-in the live database or WAL. Saved messages and desktop countdowns for the
-deleted group were gone. The exact proof and unrelated history survived
-another restart. Repeat with
+When the daemon reported cleanup complete, no 16-byte fragment of the
+sampled chat ciphertext remained in the live database or WAL. Saved
+messages and desktop countdowns for the deleted group were gone. The
+exact proof and unrelated history survived another restart. Repeat with
 `cargo test --locked -p airc-cli --test cli deletion_interrupted`.
-These process exits do not simulate power loss during an SQLite write.
+These process exits do not simulate power loss during a SQLite write.
 
 The [mixed-version process test](../../crates/cli/tests/cli/versions.rs)
 passed on loopback with the daemon from `87bd1637` as the member and

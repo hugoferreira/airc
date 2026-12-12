@@ -27,8 +27,7 @@ similar impact, finish the work closest to verified completion first.
 | 4 | [0071 GitLab admission](adr/0071-company-gitlab-channel-admission.md) | **Medium**. Teams using GitLab need operator review. Ordinary grants and invitations remain available. | Revised workflow implemented in [PR #6](https://github.com/hugoferreira/airc/pull/6). | Integrate the revision and rehearse it on the destination GitLab instance. The earlier live trial covered a different revision. |
 
 Before releasing archive and deletion, test network partitions and
-older peers. A successful local purge
-cannot establish erasure elsewhere.
+older peers. A successful local purge cannot establish erasure elsewhere.
 [Release checks](adr/0075-owner-channel-archive-and-deletion.md#verification)
 
 [ADR 0079](adr/0079-browser-wasm-client.md) proposes a WebAssembly client

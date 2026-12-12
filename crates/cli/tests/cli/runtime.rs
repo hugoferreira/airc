@@ -1,5 +1,6 @@
 use std::fs;
 
+use super::journal;
 use crate::common::{Party, command_output, daemon_tempdir, pair, text};
 use serde_json::json;
 
@@ -619,7 +620,11 @@ fn assert_snapshot(copy: &Party, group: &str, live: &str, deleted: bool) {
         tombstones.contains(&airc_api::text::parse_channel(group).unwrap()),
         deleted
     );
-    let saved = airc_daemon::state::Saved::load(&paths).unwrap();
+    assert_managed_files(&paths, group, live, deleted);
+}
+
+fn assert_managed_files(paths: &airc_state::Paths, group: &str, live: &str, deleted: bool) {
+    let saved = airc_daemon::state::Saved::load(paths).unwrap();
     assert_eq!(saved.later.len(), 1);
     let messages = saved.later.values().next().unwrap();
     assert_eq!(
@@ -667,7 +672,7 @@ fn interrupt_deletion(event: &str, committed: bool) {
         LifecycleProofRef::new(id.clone(), &fs::read(&proof).unwrap(), &Registry::default())
             .unwrap();
     let digest = hex(&reference.digest.bytes);
-    let ciphertext = chat_ciphertext(&paths, &message);
+    let ciphertext = journal::chat_ciphertext(&paths, &message);
     assert_snapshot(&owner, &group, &live, false);
     crash::start(&mut owner, event, None);
     assert_eq!(
@@ -689,6 +694,12 @@ fn interrupt_deletion(event: &str, committed: bool) {
     let (deleted, pending) = Journal::inspect_history_purge(&paths).unwrap();
     assert_eq!(deleted.contains(&id), committed);
     assert_eq!(pending, committed);
+    if committed {
+        let copy = Party::uninitialized("interrupted-backup");
+        let backup = ["daemon", "backup", "--to", copy.dir.to_str().unwrap()];
+        assert_purge_refusal(owner.raw(&backup), &copy);
+    }
+
     let lifecycle = ["channel", "lifecycle", &group];
     let read = ["message", "read", &group];
     let lock = airc_state::upgrade::lock(&owner.dir.join("gui.yaml.lock")).unwrap();
@@ -702,7 +713,7 @@ fn interrupt_deletion(event: &str, committed: bool) {
     } else {
         assert_eq!(owner.json(&lifecycle)["state"], "open");
         assert_eq!(owner.chats(&group), ["Before deletion"]);
-        assert_snapshot(&owner, &group, &live, false);
+        assert_managed_files(&paths, &group, &live, false);
     }
     assert_eq!(owner.chats(&live), ["Unrelated"]);
     drop(lock);
@@ -714,43 +725,24 @@ fn interrupt_deletion(event: &str, committed: bool) {
     }
     let status = owner.until(&lifecycle, |s| s["purge"] == "complete");
     assert_eq!(status["proof"], digest);
-    assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
+    assert_managed_files(&paths, &group, &live, true);
     assert!(!contains_chat(&paths, &ciphertext));
+    assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
     owner.stop();
     assert_snapshot(&owner, &group, &live, true);
     owner.start();
-    assert_eq!(owner.json(&lifecycle)["proof"], digest);
+    let reopened = owner.json(&lifecycle);
+    assert_eq!(reopened["proof"], digest);
+    assert_eq!(reopened["purge"], "complete");
     assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
     assert_eq!(owner.chats(&live), ["Unrelated"]);
 }
 
-fn chat_ciphertext(paths: &airc_state::Paths, message: &str) -> Vec<u8> {
-    let id = airc_api::text::parse_message(message).unwrap();
-    let (_journal, contents) = airc_daemon::state::Journal::open(paths).unwrap();
-    let registry = airc_crypto::Registry::default();
-    let chat = contents
-        .records
-        .iter()
-        .filter_map(airc_node::Stored::envelope)
-        .map(|signed| airc_proto::Envelope::open(signed, &registry).unwrap())
-        .find(|opened| opened.id == id)
-        .unwrap();
-    chat.envelope.body.sealed().unwrap().ciphertext.clone()
-}
-
 fn contains_chat(paths: &airc_state::Paths, ciphertext: &[u8]) -> bool {
     assert!(ciphertext.len() >= 16);
-    let contains = |file: &[u8]| {
+    journal::any_file(paths, |file| {
         ciphertext
             .windows(16)
             .any(|part| file.windows(16).any(|window| window == part))
-    };
-    if contains(&fs::read(paths.journal()).unwrap()) {
-        return true;
-    }
-    match fs::read(paths.journal().with_extension("db-wal")) {
-        Ok(wal) => contains(&wal),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => panic!("cannot inspect journal WAL: {error}"),
-    }
+    })
 }

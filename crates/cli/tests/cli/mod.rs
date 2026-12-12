@@ -13,6 +13,7 @@ mod forward;
 mod helper_connections;
 mod identities;
 mod ignores;
+mod journal;
 mod later;
 mod mailbox;
 mod mutes;
