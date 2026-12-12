@@ -239,13 +239,13 @@ fn confirm(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> Evi
     }
 }
 
-fn retry(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> Relay {
+fn retry(alice: &mut Side, handle: &Introduction, recipient: &mut Side) -> (Relay, Evidence) {
     let mut evidence = confirm(alice, handle, recipient);
     let challenge = evidence.challenge.take().unwrap();
     let Status::Outbound(relay) = recipient.release(&evidence, challenge).unwrap() else {
         panic!("no relay")
     };
-    relay
+    (relay, evidence)
 }
 
 pub(super) struct Exchange {
@@ -457,6 +457,9 @@ fn permission(w: &mut Disk) {
         contact: c.key.clone(),
     };
     let valid = Signed::seal(&statement, &secret, c.node.registry()).unwrap();
+    statement.contact = e.cedar.key.clone();
+    let wrong_contact = Signed::seal(&statement, &secret, c.node.registry()).unwrap();
+    statement.contact = c.key.clone();
     statement.request = c
         .node
         .registry()
@@ -465,7 +468,12 @@ fn permission(w: &mut Disk) {
         .hash(&[b"different request"]);
     let invalid = Signed::seal(&statement, &secret, c.node.registry()).unwrap();
     assert!(c.accept(ContactChoice::Primary, None).is_err());
-    assert!(c.accept(ContactChoice::Primary, Some(&invalid)).is_err());
+    for permission in [&invalid, &wrong_contact] {
+        assert!(matches!(
+            c.accept(ContactChoice::Primary, Some(permission)),
+            Err(error) if error == airc_proto::Error::Invalid("wrong introduction permission").into()
+        ));
+    }
     assert!(
         c.accept(
             ContactChoice::Private(&e.cedar.node, &e.cedar.key),
@@ -612,9 +620,14 @@ fn stale(w: &mut Disk) {
     e.charlie.restart();
     let fresh = e.charlie.node.introduction_challenge().unwrap();
     assert_ne!(evidence.challenge.as_ref().unwrap().nonce(), fresh.nonce());
-    assert!(
-        matches!(e.charlie.release(&evidence,fresh),Err(err) if err == airc_proto::Error::Invalid("stale or unrelated introduction confirmation").into())
-    );
+    reject_stale(&mut e.charlie, &evidence, fresh);
+}
+
+fn reject_stale(recipient: &mut Side, evidence: &Evidence, fresh: Challenge) {
+    assert!(matches!(
+        recipient.release(evidence, fresh),
+        Err(error) if error == airc_proto::Error::Invalid("stale or unrelated introduction confirmation").into()
+    ));
 }
 
 #[then("the wrong binding cannot authorise a release")]
@@ -658,13 +671,17 @@ fn relay(w: &mut Disk) {
         e.charlie.restart();
         e.bob.restart();
         e.alice.restart();
-        let left = retry(&mut e.alice, &e.handle, &mut e.charlie);
-        let right = retry(&mut e.alice, &e.handle, &mut e.bob);
+        if let Some((_, evidence)) = &original {
+            let fresh = e.charlie.node.introduction_challenge().unwrap();
+            reject_stale(&mut e.charlie, evidence, fresh);
+        }
+        let (left, evidence) = retry(&mut e.alice, &e.handle, &mut e.charlie);
+        let (right, _) = retry(&mut e.alice, &e.handle, &mut e.bob);
         let bytes = (left.to_bytes().unwrap(), right.to_bytes().unwrap());
-        if let Some(held) = &original {
+        if let Some((held, _)) = &original {
             assert!(held == &bytes, "relay changed after restart");
         }
-        original = Some(bytes);
+        original = Some((bytes, evidence));
         for (side, packet) in [(&mut e.bob, &left), (&mut e.charlie, &right)] {
             let before = side.peer.take();
             side.restart();
