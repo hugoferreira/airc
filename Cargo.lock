@@ -248,6 +248,7 @@ dependencies = [
  "airc-proto",
  "airc-state",
  "airc-testing",
+ "airc-web",
  "assert_cmd",
  "clap",
  "clap_complete",
@@ -305,6 +306,7 @@ dependencies = [
  "airc-state",
  "airc-store",
  "airc-testing",
+ "airc-web",
  "hex",
  "secrecy",
  "serde",
@@ -314,6 +316,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "zeroize",
 ]
 

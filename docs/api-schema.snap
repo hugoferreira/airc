@@ -153,7 +153,12 @@ source: crates/cli/tests/cli/output.rs
     "vote_cast": "Written",
     "vote_cast_in_epoch": "Written",
     "vote_declare": "Written",
-    "vote_list": "{quorums: [Quorum]}"
+    "vote_list": "{quorums: [Quorum]}",
+    "web_issue": "{id: string, expires_ms: u64, writer: bool, channel: string}",
+    "web_list": "{entries: [{kind: string, id: string, channel: string, origin: string}]}",
+    "web_offer": "{id: string, channel: string, ttl_ms: u64}",
+    "web_revoke": "{}",
+    "web_withdraw": "{}"
   },
   "request": {
     "$defs": {
@@ -531,6 +536,129 @@ source: crates/cli/tests/cli/output.rs
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "A request. `idem` is a retry key of 32 hexadecimal digits: a repeated\nrequest with the same key takes effect once. The daemon picks a random\nkey when it is absent.\n\n`channel` takes a channel token or, except in `channel_join`, the name of\na tracked channel. A name that no tracked channel has is refused with\n`unknown_channel`, and one that several have with `ambiguous_channel`.",
     "oneOf": [
+      {
+        "description": "Register a browser verification key for a held helper.",
+        "properties": {
+          "identity": {
+            "description": "Exact helper.",
+            "type": "string"
+          },
+          "op": {
+            "const": "web_issue",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Approved HTTPS origin.",
+            "type": "string"
+          },
+          "public_key": {
+            "description": "Login verification key.",
+            "type": "string"
+          },
+          "replace": {
+            "description": "Replace this login of the same helper atomically.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ttl_ms": {
+            "description": "Optional shorter lifetime.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "op",
+          "identity",
+          "origin",
+          "public_key"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Invalidate a browser login.",
+        "properties": {
+          "id": {
+            "description": "Login identifier.",
+            "type": "string"
+          },
+          "op": {
+            "const": "web_revoke",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "id"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Offer anonymous reader admission for one group.",
+        "properties": {
+          "channel": {
+            "description": "Group channel.",
+            "type": "string"
+          },
+          "op": {
+            "const": "web_offer",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Approved HTTPS origin.",
+            "type": "string"
+          },
+          "ttl_ms": {
+            "description": "Maximum duration of each admission.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "channel",
+          "origin",
+          "ttl_ms"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Withdraw anonymous reader admission and invalidate its guests.",
+        "properties": {
+          "channel": {
+            "description": "Group channel.",
+            "type": "string"
+          },
+          "op": {
+            "const": "web_withdraw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "channel"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "List browser registrations and offers without verification keys.",
+        "properties": {
+          "op": {
+            "const": "web_list",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "type": "object"
+      },
       {
         "description": "Reports [`Status`].",
         "properties": {

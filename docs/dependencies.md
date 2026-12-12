@@ -22,7 +22,7 @@ The browser protocol crate `airc-web` uses the existing `base64`, `zeroize`,
 | `image` 0.25 | `airc-gui` | Decode bounded, signed image attachments off the UI thread | Nothing; new inline previews |
 | `pulldown-cmark` 0.13 | `airc-gui` | Parse CommonMark and Markdown extensions for the chat UI | Hand-written Markdown parser |
 | `syntect` 5.3 (MIT, bundled grammars and pure-Rust regex) | `airc-gui` | Colour fenced code on a background worker | Monochrome code fences |
-| `url` 2.5 | `airc-gui`, `airc-state` | Validate and construct desktop forge links; check relay URLs in `daemon.yaml`, `--relay`, and the desktop's network settings | String-built destinations |
+| `url` 2.5 | `airc-gui`, `airc-state`, `airc-daemon` | Check canonical browser origins. Validate and construct desktop forge links; check relay URLs in `daemon.yaml`, `--relay`, and the desktop's network settings | String-built destinations |
 | `linkify` 0.12 | `airc-gui` | Find bare `http` and `https` addresses in message text | Hand-written address scanner |
 | `emojis` 0.9 ((MIT or Apache-2.0) and Unicode-3.0; Unicode 18.0 data) | `airc-gui` | Emoji picker catalog, groups, order, and name lookup. The picker offers emoji up to Unicode 17.0 | Bundled Unicode 17.0 `catalog.txt` and its licence |
 | `roaring` 0.12 | `airc-node` | Ancestor sets of ACL operations by local index, rebuilt on load | `BTreeMap<MsgId, BTreeSet<MsgId>>` stored in the checkpoint |

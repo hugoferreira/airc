@@ -61,6 +61,7 @@ mod subchannels;
 mod subs;
 mod tasks;
 mod waiting;
+mod web;
 
 pub(crate) fn stopped_compact_reclamation_pending(
     paths: &Paths,
@@ -212,6 +213,7 @@ struct Core {
     journal: Journal,
     lifecycle_uploads: lifecycle::Uploads,
     join_observations: join::State,
+    web: web::State,
     compact: compact::State,
     contact_references: compact::ContactReferences,
     invitation_approvals: approval::Invitations,
@@ -675,6 +677,9 @@ impl Shared {
                 // at the same log position after a restart: a fork.
                 tracing::error!(%error, "the journal cannot be written; stopping");
                 self.fail_journal(&mut core);
+                return false;
+            }
+            if self.sweep_web(&mut core).is_err() {
                 return false;
             }
             if self.reclaim_compact(&mut core).is_err() {

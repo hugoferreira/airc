@@ -28,8 +28,8 @@ The documents that state the rules are linked from each section.
 | Delegation chain | Delegations from the owner to an identity, root first, at most 3 links | `chain` |
 | Issuer, subject | The signer of a delegation and the identity it is about | `issuer`, `subject` |
 | Sub-identity | The subject of a sub-delegation: a short-lived identity a member admits to one channel, with at most its issuer's role | `Sub`, `SubRecord`, `airc sub` |
-| Browser login token | A login ID and private signing seed used to prove access to one daemon-held sub-identity | `airc_web::Token`, `web:v1.`, [ADR 0079](adr/0079-browser-wasm-client.md) |
-| Guest offer | One group available for anonymous reader admission at an approved origin | `airc_web::Offer` |
+| Browser login token | A login ID and private signing seed used to prove access to one daemon-held sub-identity | `airc web issue`, `web_issue`, `web_list`, `web_revoke`, `airc_web::Token`, `web:v1.`, [ADR 0079](adr/0079-browser-wasm-client.md) |
+| Guest offer | One group available for anonymous reader admission at an approved origin | `airc web offer`, `web_offer`, `web_withdraw`, `airc_web::Offer` |
 | Guest | A temporary reader sub-identity admitted anonymously through a group offered by a daemon operator | Proposed [ADR 0079](adr/0079-browser-wasm-client.md) |
 | Spectator | A visitor who views released events without joining the source group | Proposed [ADR 0080](adr/0080-public-development-and-replay.md) |
 | Publisher | The designated human who records consent, approves each public session revision and handles withdrawals | Proposed [ADR 0080](adr/0080-public-development-and-replay.md) |

@@ -30,6 +30,7 @@ mod subchannels;
 mod subidentities;
 mod task;
 mod update;
+mod web;
 
 use passphrases::Passphrases;
 
@@ -185,6 +186,7 @@ pub(crate) fn execute(cli: Cli, mode: Mode) -> Result<CommandOutput, Failure> {
         Command::Quorum(command) => quorum::quorum(command, &session),
         Command::Card(command) => profile::card(command, &session),
         Command::Participant(command) => profile::participant(command, &session),
+        Command::Web(command) => web::execute(command, &session, mode),
         Command::Sub(command) => return subidentities::execute(command, &session),
         Command::Status(command) => profile::status(command, &session),
         Command::Profile(command) => profile::profile(command, &session),

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 2026-12-12. The shared login codec and browser frames are implemented.
+Proposed on 2026-12-12. The shared login codec, browser frames and [local administration](../daemon.md#browser-administration) are implemented.
 The endpoint, guest admission and UI are pending. Revised after security design review. The
 resource limits below are proposed defaults awaiting measurement.
 

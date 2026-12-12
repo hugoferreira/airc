@@ -70,6 +70,11 @@ macro_rules! requests {
 
 // `Identity` requests use only the acting identity and its channel view.
 requests! {
+    WebIssue => [Daemon, local] handle_web;
+    WebRevoke => [Daemon, local] handle_web;
+    WebOffer { channel } => [DaemonChannel(channel), local] handle_web;
+    WebWithdraw { channel } => [DaemonChannel(channel), local] handle_web;
+    WebList => [Daemon] handle_web;
     SubCreate { channel } => [DaemonChannel(channel)] handle_sub;
     SubRenew { channel } => [DaemonChannel(channel)] handle_sub;
     SubList => [Identity] handle_sub;
