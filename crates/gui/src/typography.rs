@@ -181,6 +181,23 @@ impl Typography {
         self.set(FontId::proportional(self.size), color)
     }
 
+    /// Centre the pill on the ink of an @name. Its centre sits below
+    /// egui's font box centre by a fraction of the face's size.
+    pub(crate) fn mention_margin(&self, size: f32) -> egui::Margin {
+        let shift = match self.font {
+            Face::Lato => 0.12,
+            Face::Ubuntu => 0.10,
+        };
+        let down = (size * shift).round() as i8;
+        let side = (size / 3.0).round() as i8;
+        egui::Margin {
+            left: side,
+            right: side,
+            top: 1 - down,
+            bottom: 1 + down,
+        }
+    }
+
     /// Strong emphasis within a paragraph.
     pub(crate) fn strong(&self, color: Color32) -> TextFormat {
         self.set(FontId::new(self.size, semibold_family()), color)
@@ -298,6 +315,43 @@ mod tests {
         });
         output.textures_delta.clear();
         out.unwrap()
+    }
+
+    #[test]
+    fn mention_pills_centre_the_ink_without_moving_the_baseline() {
+        for font in [Face::Lato, Face::Ubuntu] {
+            for size in [10.0, 13.0, 15.0, 16.0, 18.0, 22.0, 28.0] {
+                let typography = Typography {
+                    font,
+                    size,
+                    ..Typography::default()
+                };
+                with_ui(typography, |ui| {
+                    let (job, _) = crate::markdown::layout_addressed(
+                        "@Hugo here",
+                        400.0,
+                        &typography,
+                        &["@Hugo".into()],
+                    );
+                    let margin = job.sections[0].format.background_margin;
+                    let galley = ui.painter().layout_job(job);
+                    let glyphs = &galley.rows[0].glyphs;
+                    let mut ink = egui::Rect::NOTHING;
+                    for glyph in &glyphs[..5] {
+                        assert_eq!(glyph.pos.y, glyphs[6].pos.y);
+                        ink = ink.union(egui::Rect::from_min_size(
+                            glyph.pos + glyph.uv_rect.offset,
+                            glyph.uv_rect.size,
+                        ));
+                    }
+                    let pill = glyphs[0].font_rect() + margin;
+                    let offset = ink.center().y - pill.center().y;
+                    // The vertical margins are integral points. Allow for
+                    // rounding them and rasterising the glyphs at 2×.
+                    assert!(offset.abs() <= 0.65, "{font:?} at {size}: {offset} pt");
+                });
+            }
+        }
     }
 
     #[test]

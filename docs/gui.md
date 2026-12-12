@@ -412,9 +412,10 @@ and decisions counted by owner.
   each result after applying it.
 - Choose **New task…** beside Send in the [channel composer](gui-messages.md#composer)
   or under **Details → Tasks**. The Tasks pane also offers progress,
-  completion, failure, and eligible cancellation on open tasks. On a progress,
-  result or cancellation card, choose the clipboard icon in the upper right
-  (**View task**) to jump to the original request. **Show task** in a task
+  completion, failure, and eligible cancellation on open tasks. Task labels sit
+  below the author's name. Hover over ↗ beside a progress, result or
+  cancellation label to preview the request. Click it to **View task**
+  at the original request. **Show task** in a task
   message's menu scrolls the Tasks pane to that task.
 - **Details → Leases** opens an owner vote for review. The review shows
   the deadline and any recorded ballot. An eligible signing identity may

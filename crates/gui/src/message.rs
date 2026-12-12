@@ -5,6 +5,7 @@ mod body;
 mod details;
 mod kind;
 mod layout;
+mod mention;
 mod quote;
 mod toolbar;
 
@@ -244,6 +245,7 @@ pub(crate) enum Action {
 
 #[derive(Clone, Copy)]
 enum Reference {
+    Source,
     Task,
     Footer(&'static str),
 }
@@ -254,6 +256,7 @@ pub(crate) struct Row {
     author: Option<Arc<Galley>>,
     at: Arc<Galley>,
     body: BodyLayout,
+    mention: Option<mention::Mention>,
     stale: StaleLayout,
     /// The author's display name, for initials when it has no picture.
     name: Option<String>,
@@ -294,18 +297,54 @@ fn inline_link(ui: &mut Ui, rect: Rect, text: RichText, hover: Option<&str>) -> 
     .inner
 }
 
-/// Keep the button with its update as other cards scroll into view.
-fn view_task(ui: &Ui, id: egui::Id, bounds: Rect, message: &Message) -> bool {
-    let button = Icon::NewTask.control(
-        ui,
-        bounds,
-        crate::icons::Control {
-            id: id.with(("view-task", &message.refers_to)),
-            label: "View task",
-            visible: true,
-            selected: false,
+fn label_height(t: &Typography) -> f32 {
+    (t.label_size() + 8.).max(22.)
+}
+
+/// A small drawn arrow keeps the stroke consistent across font families.
+fn jump(
+    ui: &Ui,
+    id: egui::Id,
+    bounds: Rect,
+    message: &Message,
+    channel: Option<&str>,
+    task: bool,
+) -> bool {
+    let label = if task {
+        "View task"
+    } else {
+        "Open source message"
+    };
+    let button = ui
+        .interact(
+            bounds,
+            id.with(("jump", &message.refers_to)),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, label));
+    let c = pos2(bounds.right() - 10., bounds.center().y);
+    let stroke = Stroke::new(
+        if button.hovered() || button.has_focus() {
+            1.7
+        } else {
+            1.2
         },
+        accent(),
     );
+    let tip = c + vec2(3.6, -3.6);
+    for start in [
+        c + vec2(-3.6, 3.6),
+        c + vec2(-3.6, -3.6),
+        c + vec2(3.6, 3.6),
+    ] {
+        ui.painter().line_segment([start, tip], stroke);
+    }
+    if let (Some(channel), Some(target)) = (channel, &message.refers_to) {
+        crate::reference::local::preview(&button, channel, target, task);
+    } else {
+        button.clone().on_hover_text(label);
+    }
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
@@ -408,18 +447,12 @@ impl Row {
         let left = rect.left() + TEXT_LEFT;
         let card = matches!(self.presentation.style, RowStyle::Card);
         let body_right = left + self.body.width + if card { CARD_PADDING } else { 0.0 };
-        // Without an author line the hover strip straddles the card header.
-        // Leave the top-right corner free for the task button.
-        let toolbar_rect = if continued && matches!(self.reference, Some(Reference::Task)) {
-            rect.with_max_x(body_right - 15.0)
-        } else {
-            rect
-        };
+        let channel = previews.as_ref().map(|v| v.channel);
         let preferences = crate::preferences::Preferences::get(ui.ctx());
         let toolbar = Toolbar::new(
             ui,
             id,
-            toolbar_rect,
+            rect,
             can,
             self.kind.has_message_actions(),
             preferences.quick_reactions.emoji(),
@@ -476,7 +509,7 @@ impl Row {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, "Show participant")
             });
             participant = picture.clicked();
-            picture.on_hover_ui(|ui| {
+            crate::reference::hover(&picture, 280., |ui| {
                 crate::participant::glance(ui, &message.author, self.name.as_deref());
                 ui.label(caption("Click for the profile"));
             });
@@ -502,7 +535,7 @@ impl Row {
                 crate::panels::underline(ui, identity.rect);
             }
             direct = identity.clicked();
-            identity.on_hover_ui(|ui| {
+            crate::reference::hover(&identity, 280., |ui| {
                 crate::participant::glance(ui, &message.author, self.name.as_deref());
                 ui.label(caption(theme::time(
                     message.timestamp_ms,
@@ -556,17 +589,7 @@ impl Row {
                 Stroke::new(1.0_f32, BORDER),
                 StrokeKind::Inside,
             );
-            let mut title_right = frame.right() - 12.0;
-            if matches!(self.reference, Some(Reference::Task))
-                && let Some(target) = &message.refers_to
-            {
-                let center = frame.right_top() + vec2(-20.0, 17.0);
-                let bounds = Rect::from_center_size(center, vec2(28.0, 26.0));
-                title_right = bounds.left() - 4.0;
-                if view_task(ui, id, bounds, message) {
-                    task = Some(Action::Reference { id: target.clone() });
-                }
-            }
+            let title_right = frame.right() - 12.0;
             let title_pos = pos2(left + 12.0, y + CARD_LABEL);
             let title = theme::single_line(
                 ui,
@@ -580,9 +603,72 @@ impl Row {
         }
         let start = if card {
             pos2(left + 12.0, y + CARD_TEXT)
+        } else if matches!(self.presentation.style, RowStyle::Labelled) {
+            let height = label_height(&typography);
+            let font = FontId::proportional(typography.label_size());
+            let label = theme::single_line(
+                ui,
+                self.presentation.label,
+                font.clone(),
+                self.presentation.tone,
+                (body_right - left - 24.).max(0.),
+            );
+            let center = y + height * 0.45;
+            let mut x = left + label.size().x;
+            ui.painter().galley(
+                pos2(left, center - label.size().y / 2.),
+                label,
+                self.presentation.tone,
+            );
+            let link_start = x;
+            let can_jump = matches!(self.reference, Some(Reference::Task))
+                || (matches!(self.reference, Some(Reference::Source))
+                    && self
+                        .mention
+                        .as_ref()
+                        .and_then(mention::Mention::source)
+                        .is_some());
+            if self.kind == Kind::Mention
+                && let Some(sub) = &message.sub
+            {
+                let path = crate::people::People::get(ui.ctx())
+                    .location(channel.unwrap_or_default(), Some(sub));
+                x += 4.;
+                let color = if can_jump { accent() } else { MUTED };
+                let path =
+                    theme::single_line(ui, &path, font, color, (body_right - x - 22.).max(0.));
+                let size = path.size();
+                ui.painter()
+                    .galley(pos2(x, center - size.y / 2.), path, color);
+                x += size.x;
+            }
+            if can_jump && let Some(target) = &message.refers_to {
+                let bounds =
+                    Rect::from_min_max(pos2(link_start, y), pos2(x + 21., y + height * 0.9));
+                if jump(
+                    ui,
+                    id,
+                    bounds,
+                    message,
+                    channel,
+                    matches!(self.reference, Some(Reference::Task)),
+                ) {
+                    task = Some(Action::Reference { id: target.clone() });
+                }
+            }
+            pos2(left, y + height)
         } else {
             pos2(left, y)
         };
+        let clip = ui.clip_rect();
+        if let Some(m) = &self.mention {
+            ui.set_clip_rect(
+                clip.with_max_y(
+                    clip.bottom()
+                        .min(start.y + m.visible(self.body.height, &typography)),
+                ),
+            );
+        }
         let mut patch_action = self
             .body
             .show(ui, id, start, &message.id)
@@ -592,7 +678,14 @@ impl Row {
             .or_else(|| direct.then(|| Action::Direct(message.author.clone())))
             .or_else(|| participant.then(|| Action::Participant(message.author.clone())));
         // The original a forward names, under its comment.
-        let below_body = start.y + self.body.height;
+        let below_body = start.y
+            + if let Some(m) = &self.mention {
+                ui.set_clip_rect(clip);
+                m.footer(ui, start, self.body.height, &typography);
+                m.height(self.body.height, &typography)
+            } else {
+                self.body.height
+            };
         let mut quoted = self.quote.as_ref().map_or(0.0, Quote::height);
         if let Some(quote) = &self.quote {
             action = quote
@@ -654,14 +747,18 @@ impl Row {
         if let Some(Reference::Footer(label)) = self.reference {
             let pos = pos2(start.x, below_body + quoted + 1.0);
             let target_rect = Rect::from_min_size(pos, vec2((body_right - pos.x).min(160.0), 19.0));
-            if inline_link(
+            let link = inline_link(
                 ui,
                 target_rect,
                 RichText::new(label).small().color(accent()),
                 None,
-            )
-            .clicked()
+            );
+            if self.kind == Kind::Chat
+                && let (Some(channel), Some(target)) = (channel, &message.refers_to)
             {
+                crate::reference::local::preview(&link, channel, target, false);
+            }
+            if link.clicked() {
                 // A moderation notice links to the retracted message in
                 // its channel; other entries to the entry they refer to.
                 action = match (&message.notice, &message.refers_to) {

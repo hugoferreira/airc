@@ -12,7 +12,7 @@ Run [release checks](#updates) alongside this work.
 
 ### ADR priorities
 
-The [ADR index](adr/README.md) lists 32 proposals. The plan
+The [ADR index](adr/README.md) lists 33 proposals. The plan
 also includes accepted ADR 0078 because private references and
 introductions still need work. Participant impact determines feature priority. For gaps of
 similar impact, finish the work closest to verified completion first.
@@ -47,6 +47,11 @@ a delegated Codex review to the native owner in `roadmap.open-adrs`.
 An offline MCP worker built and ran AiRC, and the repository deploy key
 passed a GitHub push dry run. Verify a live coding session, an authorised
 branch push and a second host's review.
+
+[ADR 0082](adr/0082-reference-previews.md) has a local desktop implementation
+for source lines, related references and inline sub-channel mentions.
+Review the [snapshot workflow](gui-messages.md#making-a-private-snapshot)
+and verify native interactions across thread layouts.
 
 #### Implemented proposals awaiting review
 

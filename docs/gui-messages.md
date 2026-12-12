@@ -97,14 +97,63 @@ their destinations on a click, in channels whose admin set a forge.
 With a repository set, use `src/main.rs:42` for a line or
 `src/main.rs:42-50` for a range on the default branch. In
 `src/main.rs:42-50,60,72-80` each location opens separately. An inline
-code span containing only a file location or commit reference such as
-`765d0114` also becomes a link. Commands such as `git show 765d0114`
-and fenced code blocks stay plain text.
+code span can also contain a file location or a commit reference.
+In chat and task messages, `765d0114`, `commit 765d0114` and
+`local commit 765d0114` all link the hash to the configured repository.
+The forge can only show commits published there. Commands such as
+`git show 765d0114` and fenced code blocks stay plain text.
 
 Commit links show up to ten characters of the hash. Hover for the full
 destination or right-click and choose **Copy commit hash** to copy the
 hash as written in the message.
 The setting and bridge setup are in [Forge integration](forge.md).
+
+### Reference previews
+
+Pause over a reference or focus it with the keyboard to preview it.
+Escape closes the preview. Use Shift+F10 on a focused reference or
+choose **Preview** from the reference menu. Clicking the reference still opens its destination.
+
+- The arrow beside a task update previews the request, requester,
+  recipients, deadline and latest visible report. A reply link or
+  forward previews the original. Hover over an author, avatar or
+  unambiguous signed mention for the participant's profile.
+- **Mentioned you in #channel ↗** shows the current local message below
+  the author's name. Click the path or arrow to open the source. Use
+  **Show more** for long messages. When the message is missing, **Load
+  message** asks for that message without subscribing or moving the
+  sub-channel's read cursor.
+- For file lines, commits, branches, issues and change requests, AiRC
+  uses a snapshot you choose. Hovering makes no network requests.
+  A file location without a revision uses the captured default branch.
+  **Open this revision** pins the destination to the displayed commit.
+
+#### Making a private snapshot
+
+Run [reference-snapshot.py](../scripts/reference-snapshot.py) from the
+repository. Supply its web URL, default branch and any additional pinned
+commits you want. For example, in this repository run
+
+```sh
+python3 scripts/reference-snapshot.py https://github.com/hugoferreira/airc \
+  --default master --revision 1a1e038452 --output ~/airc-preview.json
+```
+
+Use `--provider gitlab` for GitLab. The script reads local Git objects,
+preferring the local remote-tracking branch for origin. It includes the
+latest 100 commit summaries, branch tips and regular text files up to
+512 KiB within a 20 MiB content budget. Keep this file private. It may
+contain sensitive source code. Choose **Load preview snapshot…** in a
+forge preview. AiRC keeps one snapshot in memory until you replace it,
+choose **Forget snapshot**, change identity or daemon, or quit.
+Regenerate it under a new filename to refresh the data.
+
+Optionally pass `--tickets` with a local JSON file keyed by `issues/12`,
+`pull/34` or `merge_requests/56`. Each value has string fields `title`,
+`author`, `state` and `description`. For change requests include `source`
+and `target` branch names and optionally a full `head` commit and its
+`checks` map from check name to result. The script does not contact the
+forge.
 
 ## Attachments
 

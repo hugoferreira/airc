@@ -64,10 +64,10 @@ impl Kind {
                 fallback: "Forwarded a message",
                 ..Presentation::chat()
             },
-            Self::Request => Presentation::card("Task request", accent(), "New task request"),
-            Self::Progress => Presentation::card("Task progress", MUTED, "Progress reported"),
-            Self::Result => Presentation::card("Task result", TEXT, "Result reported"),
-            Self::Cancel => Presentation::card(
+            Self::Request => Presentation::labelled("Task request", accent(), "New task request"),
+            Self::Progress => Presentation::labelled("Task progress", MUTED, "Progress reported"),
+            Self::Result => Presentation::labelled("Task result", TEXT, "Result reported"),
+            Self::Cancel => Presentation::labelled(
                 "Task cancelled",
                 WARNING,
                 "The requester cancelled this task.",
@@ -77,11 +77,9 @@ impl Kind {
             Self::Contract => Presentation::card("Lease activity", accent(), "Contract updated"),
             Self::Quorum => Presentation::card("Quorum activity", accent(), "Quorum state updated"),
             Self::Subchannel => Presentation::event("Sub-channel", "Updated a sub-channel"),
-            Self::Mention => Presentation::card(
-                "Sub-channel mention",
-                accent(),
-                "Open the source message in its sub-channel.",
-            ),
+            Self::Mention => {
+                Presentation::labelled("Mentioned you in", MUTED, "Message unavailable")
+            }
             Self::Sealed => {
                 Presentation::event("Encrypted entry", "Message content is unavailable")
             }
@@ -139,7 +137,7 @@ impl Kind {
         match self {
             Self::Chat => Reference::Footer("View replied-to message"),
             Self::Progress | Self::Result | Self::Cancel => Reference::Task,
-            Self::Mention => Reference::Footer("Open source message"),
+            Self::Mention => Reference::Source,
             Self::ModerationNotice => Reference::Footer("Open retracted message"),
             _ => Reference::Footer("View related entry"),
         }
@@ -224,6 +222,7 @@ pub(super) struct Presentation {
 
 #[derive(Clone, Copy)]
 pub(super) enum RowStyle {
+    Labelled,
     Chat,
     Card,
     Event,
@@ -236,6 +235,15 @@ impl Presentation {
             tone: TEXT,
             fallback: "",
             style: RowStyle::Chat,
+        }
+    }
+
+    fn labelled(label: &'static str, tone: Color32, fallback: &'static str) -> Self {
+        Self {
+            label,
+            tone,
+            fallback,
+            style: RowStyle::Labelled,
         }
     }
 

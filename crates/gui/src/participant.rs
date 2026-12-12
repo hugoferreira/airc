@@ -45,14 +45,29 @@ pub(crate) fn glance(ui: &mut Ui, identity: &str, name: Option<&str>) {
             }
         });
     });
-    if let Some(status) = people.statuses.get(identity) {
+    if let Some(role) = people.roles.get(identity) {
+        ui.label(caption(*role));
+    }
+    ui.label(caption(literal(identity, false)));
+    if let Some(status) = people.statuses.get(identity)
+        && status
+            .until_ms
+            .is_none_or(|ms| ms > airc_api::text::now_ms())
+    {
         status_row(ui, status);
+        if let Some(ms) = status.until_ms {
+            ui.label(caption(format!("Until {}", theme::time(ms, "%H:%M UTC"))));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(
+                    ms.saturating_sub(airc_api::text::now_ms()),
+                ));
+        }
     }
     if !glance.about.is_empty() {
         ui.label(literal(&glance.about, false));
     }
     if let Some(owner) = &glance.owner {
-        ui.label(caption(format!("Agent of {}", literal(owner, false))));
+        ui.label(caption(format!("Owner · {}", literal(owner, false))));
     }
 }
 

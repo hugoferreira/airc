@@ -419,6 +419,72 @@ fn a_click_on_a_link_opens_its_web_address_and_nothing_else_does() {
 }
 
 #[test]
+fn task_progress_opens_each_inline_commit_on_the_subchannel_forge() {
+    use airc_api::api;
+
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let sub = api::Subchannel {
+        id: "msg:review".into(),
+        parent: None,
+        name: "review".into(),
+        path: None,
+        description: String::new(),
+        archived: false,
+        forge: Some(api::Forge {
+            provider: api::ForgeProvider::Github,
+            base_url: "https://github.com".into(),
+            repository: Some("team/project".into()),
+        }),
+    };
+    crate::forge::Links::new(&[], Some(("test channel", &[sub]))).store(&ctx);
+    let mut timeline = Timeline::default();
+    let mut page = fixture(1);
+    let message = &mut page.items[0];
+    message.kind = MessageKind::Progress;
+    message.sub = Some("msg:review".into());
+    message.refers_to = Some("msg:task".into());
+    message.text = "**ADR 0075 late delivery passed** in `local commit 7eca0f50d` and `local commit e59783e50`.".into();
+    timeline.accept(page);
+    let mut cache = previews::Cache::default();
+    let mut frame = 0;
+    let mut run = |events| {
+        frame += 1;
+        draw_input(&ctx, &mut timeline, frame, events, Some(&mut cache))
+    };
+    run(vec![]);
+    let output = run(vec![]);
+    let text = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with("ADR 0075") => Some(text),
+            _ => None,
+        })
+        .expect("task progress body");
+    for hash in ["7eca0f50d", "e59783e50"] {
+        let (prefix, _) = text.galley.text().split_once(hash).unwrap();
+        let cursor = egui::text::CCursor::new(prefix.chars().count() + 4);
+        let pos = text.pos + text.galley.pos_from_cursor(cursor).center().to_vec2();
+        let click = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        run(vec![Event::PointerMoved(pos), click(true)]);
+        let output = run(vec![click(false)]);
+        let expected = format!("https://github.com/team/project/commit/{hash}");
+        assert!(
+            output.platform_output.commands.iter().any(|command| {
+                matches!(command, egui::OutputCommand::OpenUrl(open) if open.url == expected)
+            }),
+            "expected {expected}"
+        );
+    }
+}
+
+#[test]
 fn first_and_continued_rows_wrap_at_one_width() {
     let ctx = Context::default();
     theme::install(&ctx);
@@ -697,7 +763,7 @@ fn painted_y(output: &egui::FullOutput, needle: &str) -> Option<f32> {
 }
 
 #[test]
-fn docking_a_thread_expands_the_task_card_and_reply_inside_their_insets() {
+fn docking_a_thread_gives_unboxed_tasks_and_replies_the_same_insets() {
     let ctx = Context::default();
     theme::install(&ctx);
     let mut page = fixture(2);
@@ -730,15 +796,15 @@ fn docking_a_thread_expands_the_task_card_and_reply_inside_their_insets() {
             egui::Shape::Rect(rect) if rect.fill == theme::SURFACE => Some(rect.rect),
             _ => None,
         });
-        let card = frames.next().unwrap();
+
         let code = frames.next().unwrap();
-        let usable = pane.right() - crate::message::INSET - card.left();
+        let usable = pane.right() - crate::message::INSET - code.left();
+        assert!(frames.next().is_none(), "only the code fence is boxed");
         let share = if docked { 1.0 } else { 0.9 };
         assert!((thread.rows[&2].wrap_width() - usable * share).abs() < 1.0);
-        assert!((card.width() - thread.rows[&1].wrap_width() - 24.0).abs() < 1.0);
+        assert_eq!(thread.rows[&1].wrap_width(), thread.rows[&2].wrap_width());
         if docked {
-            assert!((card.width() - usable).abs() < 1.0);
-            assert!((card.right() - code.right() - 12.0).abs() < 1.0);
+            assert!((code.width() - usable).abs() < 1.0);
         }
     }
 }
@@ -1211,4 +1277,105 @@ fn a_profile_rename_refreshes_its_header_and_mentions_without_rebuilding_unrelat
             && &updated.text()[section.byte_range.start.0..section.byte_range.end.0] == "@Ally"
     }));
     assert_ne!(mention.job.sections, updated.job.sections);
+}
+
+fn reference_rows(ctx: &Context) -> (HistoryPage, HashMap<String, String>, Message) {
+    let mut page = fixture(2);
+    page.older = false;
+    let progress = &mut page.items[0];
+    progress.kind = MessageKind::Progress;
+    progress.refers_to = Some("request".into());
+    progress.text="**Late delivery passed** in both runs. The journal replayed the original request after restart and kept the earlier deadline.".into();
+    let notice = &mut page.items[1];
+    notice.kind = MessageKind::SubMention;
+    notice.author = "pascal".into();
+    notice.sub = Some("review".into());
+    notice.refers_to = Some("reply".into());
+    notice.text = "Notice metadata".into();
+    let mut reply = notice.clone();
+    reply.id = "reply".into();
+    reply.kind = MessageKind::Chat;
+    reply.refers_to = Some("original thread".into());
+    reply.text="@Hugo Could you check whether the invitation still expires after a restart? The test passes locally, even with archive history pending.".into();
+    reply.mentions = vec!["reader".into()];
+    let names = HashMap::from([
+        ("0001:7a3a780b".into(), "Sleepy Gauss".into()),
+        ("pascal".into(), "Surprised Pascal".into()),
+        ("reader".into(), "Hugo".into()),
+    ]);
+    crate::people::People {
+        names: names.clone(),
+        group: Some("test channel".into()),
+        paths: HashMap::from([("review".into(), "code-review".into())]),
+        ..Default::default()
+    }
+    .store(ctx);
+    (page, names, reply)
+}
+
+#[test]
+fn a_mention_renders_only_its_current_visible_source_without_changing_the_notice() {
+    use crate::reference::local::{self, Key, Value};
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let (page, _, mut reply) = reference_rows(&ctx);
+    let mut timeline = Timeline::default();
+    timeline.accept(page.clone());
+    let mut previews = previews::Cache::default();
+    let key = Key::new("test channel", "reply", false);
+    let mut render = |index, value| {
+        local::store(&ctx, [(key.clone(), value)].into());
+        draw(&ctx, &mut timeline, index, 0., Some(&mut previews));
+        assert_eq!(timeline.page.as_ref().unwrap().items, page.items);
+        let (wanted, load) = local::poll(&ctx);
+        assert!(wanted.contains(&key) && load.is_none());
+        timeline.rows[&2].body_galley().text().to_owned()
+    };
+    assert!(render(1, Value::Missing).contains("locally"));
+    assert!(render(2, Value::Message(reply.clone().into())).contains("invitation"));
+    reply.text = "**Changed**".into();
+    assert_eq!(render(3, Value::Message(reply.clone().into())), "Changed");
+    reply.sub = Some("other".into());
+    assert_eq!(
+        render(4, Value::Message(reply.clone().into())),
+        "Message unavailable"
+    );
+    reply.sub = Some("review".into());
+    reply.kind = MessageKind::Retracted;
+    assert_eq!(render(5, Value::Message(reply.into())), "Message retracted");
+    assert_eq!(render(6, Value::Unavailable), "Message unavailable");
+}
+
+#[test]
+#[ignore]
+fn render_reference_rows() {
+    use crate::reference::local::{self, Key, Value};
+    let image = crate::icons::inspector::render(vec2(735., 282.), None, |ui| {
+        let (page, names, reply) = reference_rows(ui.ctx());
+        local::store(
+            ui.ctx(),
+            [(
+                Key::new("test channel", "reply", false),
+                Value::Message(reply.into()),
+            )]
+            .into(),
+        );
+        let mut timeline = Timeline::default();
+        timeline.accept(page);
+        egui::CentralPanel::default().show(ui, |ui| {
+            timeline.show(
+                ui,
+                &names,
+                WRITE,
+                composer::PANE_INSET,
+                Some(previews::View {
+                    cache: &mut previews::Cache::default(),
+                    channel: "test channel",
+                }),
+            );
+        });
+    });
+    image
+        .save(std::env::var("AIRC_ROW_IMAGE").unwrap())
+        .unwrap();
 }

@@ -11,6 +11,7 @@ use crate::settings_window::{IgnoreListError, SettingsWindow};
 use crate::theme::{literal, short};
 
 use super::{App, Chat, error_text};
+use crate::reference::local;
 
 // Watches are read again when the daemon reports a change; these
 // intervals catch what changes with time alone, such as an expired status
@@ -129,6 +130,23 @@ impl Chat {
                 .as_ref()
                 .filter(|_| online)
                 .map(|thread| Watch::Thread(thread.key.clone())),
+            PAGE_REFRESH,
+        );
+        let generation = local::generation(&self.ctx);
+        let (wanted, load) = local::poll(&self.ctx);
+        if let Some(key) = load
+            && (!online
+                || worker
+                    .lookups
+                    .send(Query::LoadSource(generation, key.clone()))
+                    .is_err())
+        {
+            local::fetched(&self.ctx, key, false);
+        }
+        self.source_poll.watch(
+            &worker.lookups,
+            Slot::Sources,
+            (online && !wanted.is_empty()).then_some(Watch::Sources(generation, wanted)),
             PAGE_REFRESH,
         );
         self.reference_poll.watch(
@@ -410,6 +428,7 @@ impl Chat {
                         }
                     }
                     Err(error) => {
+                        local::clear(&self.ctx);
                         self.app.online = false;
                         self.app.connection_error = Some(error_text(&error));
                         if let Some(window) = &mut self.app.channel_window {
@@ -724,6 +743,9 @@ impl Chat {
                 );
             }
             Event::Ignores(result) => {
+                if self.app.ignores.is_some() {
+                    local::clear(&self.ctx);
+                }
                 self.ignores_poll.busy = false;
                 self.app.ignores = Some(result.map_err(|error| {
                     if error.unknown_operation(Operation::IgnoreList.as_str()) {
@@ -802,6 +824,21 @@ impl Chat {
                     self.countdowns.follow(std::slice::from_ref(read));
                 }
                 self.save_countdowns();
+            }
+            Event::Sources(generation, keys, answer) => {
+                if generation == local::generation(&self.ctx)
+                    && self.source_poll.declared.as_ref() == Some(&Watch::Sources(generation, keys))
+                {
+                    self.source_poll.busy = false;
+                    local::store(&self.ctx, answer.unwrap_or_default());
+                }
+            }
+            Event::LoadedSource(generation, key, success) => {
+                if generation != local::generation(&self.ctx) {
+                    return;
+                }
+                local::fetched(&self.ctx, key, success);
+                self.source_poll.invalidate();
             }
             Event::Original(serial, key, result) => {
                 if crate::forward::get(&self.ctx, &key)
@@ -994,6 +1031,8 @@ impl Chat {
         self.app.modal = None;
         self.app.previews = Default::default();
         crate::forward::clear(&self.ctx);
+        local::clear(&self.ctx);
+        self.source_poll.invalidate();
         self.history(Anchor::Latest);
     }
 

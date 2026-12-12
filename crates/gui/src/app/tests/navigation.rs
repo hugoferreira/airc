@@ -70,6 +70,10 @@ fn view_task_lands_on_the_request_for_the_clicked_update() {
     }));
     screen.paint(Vec::new());
     assert_eq!(button(&screen), Some(expected));
+    screen.paint(vec![egui::Event::PointerMoved(expected.center())]);
+    screen.until("Task · Cancelled");
+    screen.until("Request to reveal");
+    assert_eq!(button(&screen), Some(expected));
     screen.click_widget("View task", |ctx| ctx.data(|data| data.get_temp(probe)));
     screen.wait_for("task request", |screen| {
         matches!(&screen.chat.app.anchor, Anchor::Around(_)).then_some(())
@@ -399,4 +403,120 @@ fn unavailable_reference(screen: &mut Screen, reference: &str) {
     assert!(screen.chat.app.finder.open);
     assert_eq!(screen.chat.app.stream, stream);
     assert_eq!(screen.chat.app.anchor, anchor);
+}
+
+#[test]
+fn loading_an_unsubscribed_mention_leaves_the_source_unread() {
+    use airc_api::api;
+    let fixture = Fixture::new(2);
+    let owner_paths = fixture.state("owner");
+    let guest_paths = fixture.state("reader");
+    let owner = fixture.start(&owner_paths);
+    let guest = fixture.start(&guest_paths);
+    let channel = owner.create("Review");
+    owner.share(&guest, &channel);
+    let reader: api::Status = guest.call_as(&Request::Status).unwrap();
+    let sub: api::Written = owner
+        .call_as(&Request::SubchannelCreate {
+            channel: channel.clone(),
+            parent: None,
+            name: "builds".into(),
+            description: String::new(),
+            idem: None,
+        })
+        .unwrap();
+    let mut screen = Screen::new(&guest_paths);
+    screen.until("Message #Review");
+    let message: api::Written = owner
+        .call_as(&Request::MessageSend {
+            channel: channel.clone(),
+            sub: Some(sub.id.clone()),
+            reply_to: None,
+            text: "Please check this build".into(),
+            mentions: vec![reader.identity.clone()],
+            idem: None,
+        })
+        .unwrap();
+    screen.until("Load message");
+    let local = || {
+        guest.call(&Request::MessageFetch {
+            channel: channel.clone(),
+            message: message.id.clone(),
+            include_ignored: false,
+            wait_ms: Some(0),
+        })
+    };
+    assert!(local().is_err());
+    screen.click("Load message");
+    screen.until("Please check this build");
+    assert!(local().is_ok());
+    assert_eq!(screen.chat.app.stream, Some(Stream::main(channel.clone())));
+    let page: TimelinePage = guest
+        .call_as(&Request::MessageTimeline {
+            channel: channel.clone(),
+            sub: Some(sub.id.clone()),
+            include_ignored: false,
+            before: None,
+            after: None,
+            limit: None,
+        })
+        .unwrap();
+    assert_eq!(page.page.cursor, 0);
+
+    guest
+        .call(&Request::SubchannelSubscribe {
+            channel: channel.clone(),
+            patterns: vec![sub.id.clone()],
+            idem: None,
+        })
+        .unwrap();
+    let stored: api::Written = owner
+        .call_as(&Request::MessageSend {
+            channel: channel.clone(),
+            sub: Some(sub.id),
+            reply_to: None,
+            text: format!("Initial summary {}", "A word to wrap. ".repeat(54)),
+            mentions: vec![reader.identity.clone()],
+            idem: None,
+        })
+        .unwrap();
+    screen.click("Show more");
+    screen.until("Initial summary");
+    screen.until("Show less");
+    screen.click("Show less");
+    screen.until("Show more");
+    owner
+        .call(&Request::MessageEdit {
+            channel: channel.clone(),
+            message: stored.id.clone(),
+            text: "Revised summary".into(),
+            mentions: vec![reader.identity],
+            idem: None,
+        })
+        .unwrap();
+    screen.until("Revised summary");
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Initial summary"))
+    );
+    owner
+        .call(&Request::MessageRetract {
+            channel,
+            message: stored.id,
+            visibility: api::Visibility::Shown,
+            reason: None,
+            reason_text: None,
+            public: false,
+            idem: None,
+        })
+        .unwrap();
+    screen.until("Retracted by");
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Revised summary"))
+    );
 }
