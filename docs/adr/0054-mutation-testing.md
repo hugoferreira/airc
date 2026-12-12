@@ -185,10 +185,13 @@ Recorded on 2026-12-10, on macOS:
   missed, all in `limits.rs`.
 
 On 2026-12-12 the local selector tests covered package inputs,
-unrelated changes, a cross-package source and shared inputs. All 149
-patches applied in a dry run. The new credential rollback, duplicate suite,
-roster domain, overlapping span, introduction trust and retention patches each failed their
-intended scenarios.
+unrelated changes, a cross-package source and shared inputs. All 153
+patches applied in a dry run after integrating ADR 0075. Restarting the
+deletion claim lifetime on receipt failed all three expiry scenarios.
+Clearing the pending purge before compaction failed the journal recovery
+test. The new credential rollback, duplicate suite, roster domain,
+overlapping span, introduction trust and retention patches each failed
+their intended scenarios.
 The isolated runs also caught stale-rule replacements for the current
 Store reader and required Protocol approvals.
 A retired-observer mutation originally survived because the existing
