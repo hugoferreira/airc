@@ -268,11 +268,16 @@ async fn start(s: &mut Lifecycle) {
 
 #[then("the invitee can back up the journal")]
 async fn backup(s: &mut Lifecycle) {
+    let dir = s.local.directory.path();
+    let recovered = dir.join("recovered");
     let _: api::Backup = s
         .local
         .running()
         .request(api::Request::DaemonBackup {
-            to: api::BackupPath::from_path(&s.local.directory.path().join("recovered")),
+            to: api::BackupPath::from_path(&recovered),
         })
         .await;
+    // Stopped backup checks the copied join records directly.
+    airc_daemon::backup(&Paths::at(recovered), &dir.join("verified"))
+        .expect("the recovered journal should pass stopped backup");
 }
