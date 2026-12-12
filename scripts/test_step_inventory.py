@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 
-inventory = import_module("step-inventory")
+inventory = import_module(f"{__package__}.step-inventory" if __package__ else "step-inventory")
 
 
 class StepCatalogTests(unittest.TestCase):
@@ -29,8 +29,15 @@ class StepCatalogTests(unittest.TestCase):
         self.assertTrue(catalogs)
         for catalog in catalogs:
             with self.subTest(catalog=catalog):
-                links = re.findall(r"\]\(([^)]+\.rs[^)]*)\)", catalog.read_text(encoding="utf-8"))
-                self.assertTrue(links)
-                for link in links:
-                    self.assertTrue(link.endswith(".rs"), link)
-                    self.assertTrue((catalog.parent / link).is_file(), link)
+                text = catalog.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"\.rs#L\d+")
+                rows = re.findall(r"^\| (?:Given|When|Then)\b.*", text, re.M)
+                self.assertTrue(rows)
+                for row in rows:
+                    link = re.search(r"\]\(([^)]+\.rs)\) \|$", row)
+                    self.assertIsNotNone(link, row)
+                    self.assertTrue((catalog.parent / link[1]).is_file(), link[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

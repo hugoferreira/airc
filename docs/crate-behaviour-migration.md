@@ -112,9 +112,10 @@ needs crate-internal access, and point the runner at the same feature
 directory. Each ADR names which applies.
 
 Keep one `step_catalog.md` in each crate's `tests/features/` directory.
-Group steps by the action or observation they express. Link each matcher
-to its Rust source file without a line anchor so edits above the binding
-leave the catalog unchanged. Use the `catalog_path` from the
+Group steps by action or observation so authors can find an existing
+matcher before adding a step. Link each matcher to its Rust source file
+without a line anchor so edits above the binding leave the catalog
+unchanged. Use the `catalog_path` from the
 [step inventory](../scripts/step-inventory.py) as the relative link target.
 The inventory uses line and column numbers to match compiled steps to
 their definitions.
