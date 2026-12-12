@@ -3,6 +3,8 @@
 mod history;
 #[path = "journal/introduction.rs"]
 mod introduction;
+#[path = "journal/recipient.rs"]
+mod recipient;
 #[path = "journal/removal.rs"]
 mod removal;
 
@@ -29,6 +31,7 @@ struct Disk {
     records: Vec<Stored>,
     failure: Option<Error>,
     history: Option<Box<history::History>>,
+    exchange: Option<Box<recipient::Exchange>>,
     trial: Option<Box<introduction::Trial>>,
     removal: Option<Box<removal::Message>>,
     notice: Option<airc_node::PendingNotice>,
@@ -58,6 +61,7 @@ impl Disk {
             records: vec![],
             failure: None,
             history: None,
+            exchange: None,
             trial: None,
             removal: None,
             notice: None,

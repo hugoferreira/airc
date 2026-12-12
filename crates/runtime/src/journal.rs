@@ -503,13 +503,58 @@ impl Journal {
             Ok(prepared) => prepared,
             Err(error) => return Ok(Err(error)),
         };
-        prepared.commit(|next| match next {
-            Some(bytes) => {
-                Ok(self
-                    .log()
-                    .compare_exchange_private(&key, prior.as_deref(), bytes)?)
+        prepared.commit(|next| {
+            Ok(self
+                .log()
+                .commit_private(&key, prior.as_deref(), next, None)?)
+        })
+    }
+
+    /// Silently block this introducer for this local recipient. Even
+    /// an already prepared approval or delivery must check the marker.
+    /// A duplicate leaves the existing block intact.
+    pub fn block_introducer(
+        &mut self,
+        node: &Node,
+        handle: &airc_node::introduction::RecipientRequest,
+    ) -> Result<airc_node::Result<()>, Error> {
+        let key = match node.introduction_block_key(handle) {
+            Ok(key) => key,
+            Err(error) => return Ok(Err(error)),
+        };
+        self.log().compare_exchange_private(&key, None, &[1])?;
+        Ok(Ok(()))
+    }
+
+    /// Persist a verified request, choice or delivery before returning any
+    /// decision, relay or contact. A journal error stops the driver.
+    pub fn respond_to_introduction(
+        &mut self,
+        node: &mut Node,
+        handle: &airc_node::introduction::RecipientRequest,
+        action: airc_node::introduction::Response<'_>,
+        now_ms: u64,
+    ) -> Result<airc_node::Result<airc_node::introduction::ResponseStatus>, Error> {
+        use airc_node::introduction::{Response, ResponseStatus};
+        if !matches!(action, Response::Decline | Response::Dismiss) {
+            let marker = match node.introduction_block_key(handle) {
+                Ok(key) => key,
+                Err(error) => return Ok(Err(error)),
+            };
+            if self.private(&marker)?.is_some() {
+                return Ok(Ok(ResponseStatus::Blocked));
             }
-            None => Ok(self.private(&key)? == prior),
+        }
+        let key = handle.journal_key();
+        let prior = self.private(&key)?;
+        let prepared = match node.prepare_response(handle, action, prior.as_deref(), now_ms) {
+            Ok(prepared) => prepared,
+            Err(error) => return Ok(Err(error)),
+        };
+        prepared.commit(|next, unless| {
+            Ok(self
+                .log()
+                .commit_private(&key, prior.as_deref(), next, unless)?)
         })
     }
 

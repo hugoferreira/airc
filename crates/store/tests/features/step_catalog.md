@@ -59,6 +59,8 @@ database's backup path. See [upgrade backups](upgrade/backups.feature).
 |---|---|---|
 | Given, When | `^the caller appends (no records\|the records? "[^"]*"(?:, "[^"]*")*)$` | [Store](../../src/tests/gherkin/journal.rs) |
 | When | `^the caller writes "([^"]+)" expecting (?:no private state\|private state "([^"]+)")$` | [Store](../../src/tests/gherkin/journal.rs) |
+| When | `the caller records a block` | [Store](../../src/tests/gherkin/journal.rs) |
+| When | `^the caller attempts a guarded (insert\|update\|retry)$` | [Store](../../src/tests/gherkin/journal.rs) |
 | Then | `^the conditional write (succeeds\|is stale)$` | [Store](../../src/tests/gherkin/journal.rs) |
 | Given | `^the private state holds "([^"]+)"$` | [Store](../../src/tests/gherkin/journal.rs) |
 | Given | `the database refuses updates to private state` | [Store](../../src/tests/gherkin/journal.rs) |

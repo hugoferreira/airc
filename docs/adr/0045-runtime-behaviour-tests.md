@@ -121,6 +121,11 @@ recovery and the version 21 case checks envelope versions. Vote locks
 round-trip from 23 onward. Separate cases check rejection, backup naming,
 unmodified rehearsals, lock handling, moderation notices and retraction.
 
+[Introduction scenarios](0078-private-references-and-introductions.md#verification)
+exercise coordinator and recipient rows through conditional updates,
+restart, compaction and contact handoff. Select `introduction` for both
+roles or `recipient` for the recipient and contact exchange cases.
+
 Run `cargo xtask scenario runtime-journal` or select `record`, `restart`,
 `removal`, `history`, `refusal` or `rehearsal`. An incorrect prediction
 failed at `rehearsal.feature:10` with the actual `journal.db.v18` name.

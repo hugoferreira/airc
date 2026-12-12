@@ -1,0 +1,241 @@
+//! Local private identities for ADR 0078. No provisioned directory contains
+//! the request, the primary identity or a delegation from it.
+
+use std::fs;
+use std::path::Path;
+
+use airc_crypto::{Entropy, OsEntropy, PublicKey, Registry};
+use airc_net::iroh::endpoint_of;
+use airc_node::Node;
+use airc_node::introduction::{
+    ContactChoice, PrivateIdentity, RecipientRequest, Response, ResponseStatus,
+};
+use airc_proto::{IdemKey, TransportKind};
+use airc_state::{Paths, files, io_at};
+use secrecy::{ExposeSecret, SecretString};
+
+use crate::state::{Journal, Keys, Profile};
+
+/// Failure to prepare the separate state directory for an introduction.
+#[derive(Debug, thiserror::Error)]
+pub enum ProvisionError {
+    /// A file or journal operation failed. The driver stops on a journal error.
+    #[error(transparent)]
+    State(#[from] airc_state::Error),
+    /// A request, reservation or identity was rejected.
+    #[error(transparent)]
+    Node(#[from] airc_node::Error),
+    /// The recipient cannot currently accept this request.
+    #[error("introduction is not available for a private identity")]
+    Unavailable,
+    /// The selected directory cannot safely supply the reserved identity.
+    #[error("private introduction identity is missing, changed or not isolated")]
+    Identity,
+    /// Do not create a private identity under an empty passphrase.
+    #[error("a private identity requires a non-empty passphrase")]
+    EmptyPassphrase,
+}
+
+/// An independent node used only to sign the selected contact. Start its
+/// daemon separately for the relationship after dropping this handle,
+/// which holds the daemon lock. Never add its keys to the primary.
+pub struct PrivateParticipant {
+    paths: Paths,
+    node: Node,
+    identity: PublicKey,
+    _lock: fs::File,
+}
+
+impl PrivateParticipant {
+    /// Directory for running and backing up this participant independently.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// Local identifier to show when asking the owner for permission.
+    pub fn identity(&self) -> &PublicKey {
+        &self.identity
+    }
+
+    /// The private choice for an explicit acceptance of the pinned request.
+    pub fn choice(&self) -> ContactChoice<'_> {
+        ContactChoice::Private(&self.node, &self.identity)
+    }
+
+    fn from_keys(
+        paths: Paths,
+        keys: Keys,
+        lock: fs::File,
+        now_ms: u64,
+    ) -> Result<Self, ProvisionError> {
+        let mut node = Node::new(
+            Registry::default(),
+            endpoint_of(&keys.endpoint),
+            TransportKind::Iroh,
+            Box::new(OsEntropy),
+        );
+        let identity = node.add_identity(keys.identity, keys.kem, &[], now_ms)?;
+        Ok(Self {
+            paths,
+            node,
+            identity,
+            _lock: lock,
+        })
+    }
+
+    fn reopen(
+        root: &Path,
+        saved: &PrivateIdentity,
+        passphrase: &SecretString,
+        now_ms: u64,
+    ) -> Result<Self, ProvisionError> {
+        let paths = directory(root, saved.directory);
+        let lock = claim_pending(&paths)?;
+        check_path(&paths.keys(), false)?;
+        check_path(&paths.profile(), false)?;
+        let public = Keys::public(&paths)?;
+        if !public.protected || public.identity != saved.identity || public.kem != saved.kem {
+            return Err(ProvisionError::Identity);
+        }
+        check_blank_profile(&paths)?;
+        let keys = Keys::load(&paths, Some(passphrase))?;
+        let private = Self::from_keys(paths, keys, lock, now_ms)?;
+        if saved.transport != TransportKind::Iroh
+            || private.node.peer_id().0 != saved.endpoint
+            || private.identity != saved.identity
+            || private.node.kem_key(&private.identity)? != saved.kem
+        {
+            return Err(ProvisionError::Identity);
+        }
+        Ok(private)
+    }
+}
+
+// Before consent the private daemon must never have run. In particular,
+// never substitute a blank in-memory node for a journal with a signing hold.
+fn claim_pending(paths: &Paths) -> Result<fs::File, ProvisionError> {
+    check_path(&paths.dir, true)?;
+    let lock = crate::local::claim_stopped_daemon(paths).map_err(io_at(&paths.dir))?;
+    for entry in fs::read_dir(&paths.dir).map_err(io_at(&paths.dir))? {
+        let entry = entry.map_err(io_at(&paths.dir))?;
+        if !matches!(
+            entry.file_name().to_str(),
+            Some("keys.json" | "keys.lock" | "daemon.lock" | "profile.json")
+        ) {
+            return Err(ProvisionError::Identity);
+        }
+        check_path(&entry.path(), false)?;
+    }
+    Ok(lock)
+}
+
+fn check_blank_profile(paths: &Paths) -> Result<(), ProvisionError> {
+    let profile = Profile::load(paths)?;
+    if profile.card.is_some()
+        || profile.status.is_some()
+        || profile.card_revision != 0
+        || profile.status_revision != 0
+        || !profile.published.is_empty()
+    {
+        return Err(ProvisionError::Identity);
+    }
+    Ok(())
+}
+
+fn check_path(path: &Path, dir: bool) -> Result<(), ProvisionError> {
+    let meta = path.symlink_metadata().map_err(io_at(path))?;
+    if !files::owner_only(&meta) || !(if dir { meta.is_dir() } else { meta.is_file() }) {
+        return Err(ProvisionError::Identity);
+    }
+    Ok(())
+}
+
+fn directory(root: &Path, id: IdemKey) -> Paths {
+    Paths::at(root.join(crate::text::hex(&id.0)))
+}
+
+/// Create or reopen the reserved private identity in an existing owner-only
+/// directory. The caller supplies the same local root and private passphrase
+/// on retry. No decision is made here. Approval and agent permission remain
+/// separate operations. Run this blocking operation outside the async executor.
+///
+/// A write failure may leave an unreferenced directory. Preserve its keys
+/// until the caller has resolved the journal outcome.
+pub fn provision_private_identity(
+    journal: &mut Journal,
+    primary: &mut Node,
+    request: &RecipientRequest,
+    root: &Path,
+    passphrase: &SecretString,
+    now_ms: u64,
+) -> Result<PrivateParticipant, ProvisionError> {
+    if passphrase.expose_secret().is_empty() {
+        return Err(ProvisionError::EmptyPassphrase);
+    }
+    check_path(root, true)?;
+    match journal.respond_to_introduction(primary, request, Response::PrivateIdentity, now_ms)?? {
+        ResponseStatus::PrivateIdentity(saved) => {
+            return PrivateParticipant::reopen(root, &saved, passphrase, now_ms);
+        }
+        ResponseStatus::Waiting => {}
+        _ => return Err(ProvisionError::Unavailable),
+    }
+    let mut id = IdemKey([0; 16]);
+    OsEntropy.fill(&mut id.0).map_err(airc_state::Error::from)?;
+    let paths = directory(root, id);
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&paths.dir).map_err(io_at(&paths.dir))?;
+    files::sync_parent(&paths.dir).map_err(io_at(&paths.dir))?;
+    let lock = claim_pending(&paths)?;
+    let keys =
+        Keys::create_with_suite(&paths, request.request().recipient.suite, Some(passphrase))?;
+    Profile::load(&paths)?.store(&paths)?;
+    check_blank_profile(&paths)?;
+    let private = PrivateParticipant::from_keys(paths, keys, lock, now_ms)?;
+    let reserve = Response::PreparePrivate {
+        directory: id,
+        node: &private.node,
+        identity: &private.identity,
+    };
+    match journal.respond_to_introduction(primary, request, reserve, now_ms)?? {
+        ResponseStatus::PrivateIdentity(saved) if saved.directory == id => Ok(private),
+        _ => Err(ProvisionError::Unavailable),
+    }
+}
+
+/// Recover an interrupted first handoff without creating keys, sending
+/// anything or using the primary as a substitute. The caller retains only
+/// the local recipient, row selector and private root across a restart.
+/// After the first private daemon start, use its ordinary state directory.
+pub fn recover_private_handoff(
+    journal: &mut Journal,
+    primary: &mut Node,
+    actor: &PublicKey,
+    selector: &[u8; 48],
+    root: &Path,
+    passphrase: &SecretString,
+    now_ms: u64,
+) -> Result<(PrivateParticipant, airc_proto::introduction::Contact), ProvisionError> {
+    let row = journal
+        .private(selector)?
+        .ok_or(ProvisionError::Unavailable)?;
+    let request = primary.recover_introduction_request(actor, selector, &row)?;
+    let ResponseStatus::PrivateIdentity(saved) =
+        journal.respond_to_introduction(primary, &request, Response::PrivateIdentity, now_ms)??
+    else {
+        return Err(ProvisionError::Unavailable);
+    };
+    check_path(root, true)?;
+    let private = PrivateParticipant::reopen(root, &saved, passphrase, now_ms)?;
+    let ResponseStatus::Received { identity, peer } =
+        journal.respond_to_introduction(primary, &request, Response::RecoverContact, now_ms)??
+    else {
+        return Err(ProvisionError::Unavailable);
+    };
+    if identity != private.identity {
+        return Err(ProvisionError::Identity);
+    }
+    Ok((private, *peer))
+}

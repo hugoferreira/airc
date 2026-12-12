@@ -1,9 +1,16 @@
-//! Alice's local coordinator for a single introduction. Only a successful
-//! journal update may yield a request or a signed binding. This module does
-//! not select a route, author a participant decision or release a contact.
+//! Coordinator and recipient state for private introductions. A successful
+//! conditional journal update precedes every outgoing statement and relay.
 
-use airc_crypto::{KeyFingerprint, PublicKey, Registry, SecretKey};
-use airc_proto::introduction::{Binding, Decision, Leg, Link, Request, bindings};
+mod recipient;
+mod sealed;
+pub use recipient::{
+    Challenge, ContactChoice, PreparedResponse, PrivateIdentity, RecipientRequest, Response,
+    ResponseStatus,
+};
+use sealed::Sealed;
+
+use airc_crypto::{Digest, KeyFingerprint, PublicKey, Registry, SecretKey};
+use airc_proto::introduction::{Binding, Confirmation, Decision, Leg, Link, Request, bindings};
 use airc_proto::{Error::Invalid, IdemKey, Signed, decode_strict, encode};
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +57,13 @@ pub enum Action<'a> {
     /// An authenticated decision. A signed decline after acceptance is
     /// a withdrawal, effective only before commitment.
     Answer(&'a Signed<Decision>),
+    /// Reconfirm only this decision, using a fresh recipient challenge.
+    Confirm {
+        /// Digest of the recipient's signed acceptance.
+        decision: &'a Digest,
+        /// Unpredictable nonce provided by this recipient.
+        challenge: [u8; 32],
+    },
     /// Retrieve the pending request or the previously committed result.
     Resume,
 }
@@ -64,6 +78,13 @@ pub enum Progress {
     /// Only after durable commitment, one binding for each participant
     /// in request order. A retry produces the same signed statements.
     Committed(Box<[Signed<Binding>; 2]>),
+    /// Response to a challenge. Send only to the requesting leg.
+    Confirmed {
+        /// Previously committed binding.
+        binding: Signed<Binding>,
+        /// Fresh signed proof of the binding.
+        proof: Signed<Confirmation>,
+    },
     /// No contact or binding may be sent.
     Closed(Closure),
 }
@@ -106,6 +127,7 @@ enum Phase {
 enum Pending {
     Ready(Progress),
     Bind(Box<[Binding; 2]>),
+    Confirm(Box<Binding>, [u8; 32]),
 }
 
 /// A proposed transition with no externally available message. The driver
@@ -134,6 +156,19 @@ impl PreparedIntroduction<'_> {
     fn finish(self) -> crate::Result<Progress> {
         match self.pending {
             Pending::Ready(progress) => Ok(progress),
+            Pending::Confirm(value, challenge) => {
+                let (binding, opened) = Signed::seal_opened(*value, self.secret, self.registry)?;
+                let proof = Signed::seal(
+                    &Confirmation {
+                        introducer: opened.value.introducer,
+                        binding: opened.id,
+                        challenge,
+                    },
+                    self.secret,
+                    self.registry,
+                )?;
+                Ok(Progress::Confirmed { binding, proof })
+            }
             Pending::Bind(pair) => Ok(Progress::Committed(Box::new([
                 Signed::seal(&pair[0], self.secret, self.registry)?,
                 Signed::seal(&pair[1], self.secret, self.registry)?,
@@ -171,16 +206,11 @@ impl Node {
         let suite = self.registry.get(actor.suite)?;
         let key = suite.derive_key(SEAL, local.secret.expose(), suite.aead_key_len());
         let aad = handle.journal_key();
-        let mut original = None;
-        let mut exchange = if let Some(bytes) = previous {
-            let (version, nonce, ciphertext): (u8, Vec<u8>, Vec<u8>) = decode_strict(bytes)?;
-            if version != 1 || nonce.len() != suite.aead_nonce_len() {
-                return Err(Invalid("invalid introduction journal record").into());
-            }
-            let plain = suite.open(&key, &nonce, &aad, &ciphertext)?;
-            let decoded = decode_strict(&plain)?;
-            original = Some(plain);
-            decoded
+        let original = previous
+            .map(|bytes| Sealed::decode(bytes)?.open(suite, &key, &aad))
+            .transpose()?;
+        let mut exchange: Exchange = if let Some(plain) = &original {
+            decode_strict(plain)?
         } else {
             let Action::Start {
                 first,
@@ -252,15 +282,36 @@ impl Node {
                 exchange.answer(answer, now_ms, &local.secret, &self.registry)?;
             }
         }
-        let pending = exchange.pending(now_ms, &self.registry)?;
+        let pending = match (exchange.pending(now_ms, &self.registry)?, action) {
+            (
+                Pending::Bind(pair),
+                Action::Confirm {
+                    decision,
+                    challenge,
+                },
+            ) => {
+                let own = (*pair)
+                    .into_iter()
+                    .find(|binding| &binding.decision == decision)
+                    .ok_or(Invalid("unrelated introduction challenge"))?;
+                Pending::Confirm(Box::new(own), challenge)
+            }
+            (Pending::Ready(Progress::First(_) | Progress::Second(_)), Action::Confirm { .. }) => {
+                return Err(Invalid("introduction not committed").into());
+            }
+            (pending, _) => pending,
+        };
         let updated = encode(&exchange)?;
         let sealed = if original.as_ref() == Some(&updated) {
             None
         } else {
-            let mut nonce = vec![0; suite.aead_nonce_len()];
-            self.entropy.fill(&mut nonce)?;
-            let ciphertext = suite.seal(&key, &nonce, &aad, &updated)?;
-            Some(encode(&(1_u8, nonce, ciphertext))?)
+            Some(encode(&Sealed::new(
+                suite,
+                &key,
+                &aad,
+                &updated,
+                &mut *self.entropy,
+            )?)?)
         };
         Ok(PreparedIntroduction {
             sealed,

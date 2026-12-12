@@ -136,6 +136,10 @@ const FEATURES: &[Features] = &[
         "daemon-saved-state",
         &["--lib", "state::saved::behaviour::scenarios"],
     ),
+    daemon(
+        "daemon-introduction",
+        &["--test", "introduction", "scenarios"],
+    ),
     daemon("daemon-backup", &["--test", "backup", "scenarios"]),
     daemon(
         "daemon-helper-keys",

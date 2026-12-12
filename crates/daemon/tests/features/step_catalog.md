@@ -375,3 +375,24 @@ A wait also reads back the ordinary message before it checks the pending request
 | When | `the authority tries to abandon both proposals` | [Migration authority](../migration.rs) |
 | Then | `^the authority returns (its first\|the same) signed abandonment of both proposals$` | [Migration authority](../migration.rs) |
 | Then | `the journal tail holds the abandonment of both proposals` | [Migration authority](../migration.rs) |
+
+## Provision and hand off a private identity
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `Alice has asked Charlie about an introduction to Bob` | [Private identity](../introduction.rs) |
+| When | `Charlie prepares the private identity Cedar` | [Private identity](../introduction.rs) |
+| Then | `Cedar has independent protected keys and a blank profile` | [Private identity](../introduction.rs) |
+| Then | `the request still needs Charlie's explicit trust` | [Private identity](../introduction.rs) |
+| Then | `reopening after restart selects only Cedar` | [Private identity](../introduction.rs) |
+| Then | `Cedar's daemon lock is held until the private choice is dropped` | [Private identity](../introduction.rs) |
+| When | `^Cedar's pending directory acquires (a held journal\|the primary profile\|a copied delegation\|an existing contact list)$` | [Private identity](../introduction.rs) |
+| Then | `Charlie cannot reopen Cedar for approval` | [Private identity](../introduction.rs) |
+| When | `Cedar's directory becomes unavailable` | [Private identity](../introduction.rs) |
+| Then | `reloading the request creates no replacement identity` | [Private identity](../introduction.rs) |
+| When | `Charlie blocks the introducer before preparing a private identity` | [Private identity](../introduction.rs) |
+| Then | `the private identity root stays empty` | [Private identity](../introduction.rs) |
+| When | `both participants trust Alice for this request and exchange their chosen contacts` | [Private identity](../introduction.rs) |
+| When | `Charlie restarts with only the request selector and recovers the private handoff` | [Private identity](../introduction.rs) |
+| Then | `Bob and Cedar exchange direct messages over loopback and recover them after restart` | [Private identity](../introduction.rs) |
+| Then | `neither Alice nor Charlie has the new direct channel` | [Private identity](../introduction.rs) |

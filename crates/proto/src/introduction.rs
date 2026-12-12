@@ -7,7 +7,9 @@
 //! The coordinator must check those facts before signing either binding.
 //! Only a binding and its sealed contact may cross to the other leg.
 
+mod consent;
 mod contact;
+pub use consent::{Confirmation, Permission};
 pub use contact::{Contact, Disclosure, Relay};
 
 use airc_crypto::{Digest, KemPublicKey, PublicKey, Registry};

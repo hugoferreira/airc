@@ -11,6 +11,7 @@ mod backup;
 mod check;
 mod history_files;
 pub mod identity;
+pub mod introduction;
 mod owner_contacts;
 pub mod owner_history;
 mod program;

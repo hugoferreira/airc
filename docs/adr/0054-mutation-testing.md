@@ -205,5 +205,8 @@ scenarios. A generated `Registry::register` mutant was caught.
 The subsequent journal 35 run caught all 19 Store patches. Removing
 the comparison against the previously read private value failed the
 [withdrawal scenario](../../crates/store/tests/features/journal/private-state.feature).
+With introducer blocks, all 20 Store mutations failed their checks.
+Ignoring the block on an unchanged retry failed the same feature after
+the log reopened.
 The earlier local generator listed 95 Store mutants and 367 across the five Protocol files. These are
 inventory counts. The measured outcomes above are from the earlier runs.

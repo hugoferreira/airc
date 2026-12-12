@@ -56,6 +56,24 @@ fn replace_private(s: &mut Journal, value: String, prior: String) {
     s.outcome = Some(Outcome::Replaced(changed));
 }
 
+#[when("the caller records a block")]
+fn block(s: &mut Journal) {
+    s.log()
+        .append_with_private([], Some(Change::Put(b"block", b"present")))
+        .unwrap();
+}
+
+#[when(regex = r"^the caller attempts a guarded (insert|update|retry)$")]
+fn guarded(s: &mut Journal, operation: String) {
+    let old = (operation != "insert").then_some(&b"pending"[..]);
+    let new = (operation != "retry").then_some(&b"pending"[..]);
+    let changed = s
+        .log()
+        .commit_private(b"private", old, new, Some(b"block"))
+        .unwrap();
+    s.outcome = Some(Outcome::Replaced(changed));
+}
+
 #[then(regex = r"^the conditional write (succeeds|is stale)$")]
 fn replaced(s: &mut Journal, outcome: String) {
     let Some(Outcome::Replaced(changed)) = s.outcome else {

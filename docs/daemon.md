@@ -331,6 +331,16 @@ Invalid settings stop startup.
 - `daemon run`, `identity delegate`, `identity protect`, and `identity unprotect` need the passphrase. Everything else reads public keys or talks to the running daemon.
 - A running daemon holds the keys in memory. Protection covers the file, not the process.
 
+### Private identities for introductions
+
+The [provisioning library](../crates/daemon/src/introduction.rs) can
+prepare an independent participant for [one introduction](adr/0078-private-references-and-introductions.md#private-identity-provisioning).
+It requires an owner-only local root and a non-empty passphrase.
+The participant has its own state directory, keys, endpoint and blank
+profile. The primary directory stores the reservation in its encrypted
+recipient row. Back up each directory separately. No local API command
+starts this workflow yet.
+
 ## Delegated identities
 
 An owner key signs a delegation for an agent's key; the agent adopts it.

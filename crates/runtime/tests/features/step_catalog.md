@@ -113,3 +113,37 @@ with a link to the Rust binding for each runner.
 | When | `Charlie's withdrawal wins while Bob's approval is being saved` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `a changed recipient or deadline cannot reuse the exchange key` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `another exchange cannot resume a copied row` | [Runtime](../behaviour/journal/introduction.rs) |
+
+## Decide and recover a private introduction
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `Charlie saves a private request from Alice` | [Runtime](../behaviour/journal/recipient.rs) |
+| Given | `^Charlie saves a (Classic\|Post-Quantum\|Hybrid) request from Alice$` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie silently dismisses the request` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie declines the saved request` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `reopening or accepting the request cannot change the closed response` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Charlie cannot approve with a different trusted key` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Charlie cannot offer a private identity on the primary endpoint` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie's journal refuses to save the approval` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Charlie still has a pending request after restart` | [Runtime](../behaviour/journal/recipient.rs) |
+| Given | `Charlie is a delegated agent` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Charlie must have the owner's permission for this request and contact` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `the agent can retry the same decision after restart without a second permission` | [Runtime](../behaviour/journal/recipient.rs) |
+| Given | `Charlie approves using Cedar and Alice obtains both approvals` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie withdraws locally before receiving the binding` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `the restarted recipient refuses the late binding and can retry the withdrawal` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `an earlier confirmation does not answer a fresh challenge after restart` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `the wrong binding cannot authorise a release` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie observes the exclusive deadline` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `a fresh confirmation cannot revive expired consent after restart` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `both recipients restart and exchange their sealed contacts twice` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `the local handoffs are lost and both recipients restart without redelivery` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Bob knows only Cedar's chosen contact and Cedar knows Bob's` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `Bob and Cedar can read their new direct message but Alice and Charlie cannot` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie withdraws while signing is held` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie blocks Alice and restarts` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `a new request from Alice is blocked without recording it` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `a new request from Dana can still be considered` | [Runtime](../behaviour/journal/recipient.rs) |
+| When | `Charlie blocks Alice while the sealed contact is being saved` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `the blocked recipient cannot release a contact after restart` | [Runtime](../behaviour/journal/recipient.rs) |

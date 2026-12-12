@@ -329,10 +329,14 @@ An endpoint still requires authentication on connection. A relay
 neither creates a channel nor authorises a reference to a primary key.
 
 The [coordinator](adr/0078-private-references-and-introductions.md#coordinator-journal)
-records its decisions in a private journal row. No message type or sync
-frame carries this evidence yet.
-These checks establish no authority to release a contact after withdrawal,
-expiry or a rollback.
+records its decisions in a private journal row. The [recipient](adr/0078-private-references-and-introductions.md#recipient-journal)
+requires a [confirmation](../crates/proto/src/introduction/consent.rs)
+signed by that coordinator over the exact binding digest and a fresh
+32-byte challenge. An agent also needs its owner's signed permission
+for the request and selected identity. These statements use separate
+version-one signing domains. No DM or sync frame carries this evidence.
+A fresh proof authenticates the coordinator's current response. A
+coordinator restored from a stale backup may have lost a withdrawal.
 
 ## Membership
 

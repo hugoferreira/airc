@@ -611,17 +611,46 @@ impl Log {
         expected: Option<&[u8]>,
         value: &[u8],
     ) -> Result<bool, Error> {
+        self.commit_private(key, expected, Some(value), None)
+    }
+
+    /// Confirm a previously read value, optionally replacing it, only
+    /// while a separate blocking key is absent. Both comparisons and
+    /// the optional update use a single SQLite statement. A retry with
+    /// no replacement never rewrites the row.
+    pub fn commit_private(
+        &mut self,
+        key: &[u8],
+        expected: Option<&[u8]>,
+        value: Option<&[u8]>,
+        unless: Option<&[u8]>,
+    ) -> Result<bool, Error> {
+        let sqlite = sqlite_at(&self.path);
+        let Some(value) = value else {
+            return self
+                .connection
+                .query_row(
+                    "SELECT (SELECT value FROM private_state WHERE key = ?1) IS ?2
+                 AND NOT EXISTS (SELECT 1 FROM private_state WHERE key = ?3)",
+                    [Some(key), expected, unless],
+                    |row| row.get(0),
+                )
+                .map_err(sqlite);
+        };
         let changed = match expected {
             Some(old) => self.connection.execute(
-                "UPDATE private_state SET value = ?2 WHERE key = ?1 AND value = ?3",
-                [key, value, old],
+                "UPDATE private_state SET value = ?2 WHERE key = ?1 AND value = ?3
+                 AND NOT EXISTS (SELECT 1 FROM private_state WHERE key = ?4)",
+                [Some(key), Some(value), Some(old), unless],
             ),
             None => self.connection.execute(
-                "INSERT INTO private_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
-                [key, value],
+                "INSERT INTO private_state (key, value) SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM private_state WHERE key = ?3)
+                 ON CONFLICT(key) DO NOTHING",
+                [Some(key), Some(value), unless],
             ),
         }
-        .map_err(sqlite_at(&self.path))?;
+        .map_err(sqlite)?;
         Ok(changed == 1)
     }
 

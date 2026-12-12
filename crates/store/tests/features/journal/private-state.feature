@@ -66,3 +66,25 @@ Feature: Private state alongside journal records
       When the caller writes "pending" expecting no private state
       Then the conditional write succeeds
       And the log gives the private state "pending"
+
+    Scenario: A block prevents a new conditional insert
+      Given the caller opens a new log
+      When the caller records a block
+      And the caller attempts a guarded insert
+      Then the conditional write is stale
+
+    Scenario: A block also prevents a pending update or an unchanged retry
+      Given the caller opens a new log
+      When the caller attempts a guarded insert
+      Then the conditional write succeeds
+      When the caller attempts a guarded update
+      Then the conditional write succeeds
+      When the caller attempts a guarded retry
+      Then the conditional write succeeds
+      When the caller records a block
+      And the caller opens the log again
+      And the caller attempts a guarded update
+      Then the conditional write is stale
+      When the caller attempts a guarded retry
+      Then the conditional write is stale
+      And the log gives the private state "pending"
