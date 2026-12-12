@@ -184,7 +184,9 @@ impl Forge {
                     while let Some(rest) = text[start + length..].strip_prefix(',') {
                         let end = rest.find(|ch| !token(ch)).unwrap_or(rest.len());
                         let range = rest[..end].trim_end_matches(['.', ':', '!']);
-                        if length + 1 + range.len() > 256 {
+                        if rest[end..].starts_with(char::is_alphanumeric)
+                            || length + 1 + range.len() > 256
+                        {
                             break;
                         }
                         let Some(next) = self.file_url(file, range) else {

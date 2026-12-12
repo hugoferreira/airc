@@ -1361,6 +1361,28 @@ Another list:
                 );
             }
         }
+        for (source, anchors) in [
+            ("src/main.rs:42,48９", &["L42"][..]),
+            ("src/main.rs:42,48。", &["L42", "L48"][..]),
+        ] {
+            let view = layout_message(
+                &ctx,
+                None,
+                Some(&forge),
+                source,
+                400.0,
+                &Typography::default(),
+                &[],
+            );
+            let [Part::Text(text)] = view.parts.as_slice() else {
+                panic!()
+            };
+            assert_eq!(text.job.text, format!("{FORGE_ICON_SPACE}{source}"));
+            assert_eq!(text.links.len(), anchors.len(), "{source}");
+            for (link, anchor) in text.links.iter().zip(anchors) {
+                assert!(link.url.ends_with(&format!("#{anchor}")));
+            }
+        }
     }
 
     #[test]
