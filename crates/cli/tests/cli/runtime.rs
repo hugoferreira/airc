@@ -489,20 +489,27 @@ fn a_backup_of_a_running_daemon_restores_entries_reminders_and_history_keys() {
     assert_eq!(restored.chats(&channel), ["Kept in the archive"]);
 }
 
-#[test]
-fn backup_racing_deletion_cannot_copy_a_partly_purged_group() {
-    use crate::common::{approve_deletion, submit_deletion, succeeded};
-    use std::sync::Barrier;
+struct Deletion {
+    owner: Party,
+    group: String,
+    live: String,
+    message: String,
+    proof: std::path::PathBuf,
+}
 
-    let mut owner = Party::new("backup-delete");
+fn prepared_deletion() -> Deletion {
+    let mut owner = Party::new("delete");
     owner.start();
     let group = text(&owner.json(&["channel", "create", "Retiring"]), "channel");
     let live = text(&owner.json(&["channel", "create", "Keeping"]), "channel");
-    for (channel, body) in [(&group, "Before deletion"), (&live, "Unrelated")] {
+    let save = |channel: &str, body: &str| {
         let id = text(&owner.json(&["message", "send", channel, body]), "id");
         owner.json(&["message", "save", channel, &id]);
-    }
-    let proof = approve_deletion(&mut owner, &group);
+        id
+    };
+    let message = save(&group, "Before deletion");
+    save(&live, "Unrelated");
+    let proof = crate::common::approve_deletion(&mut owner, &group);
     let desktop = json!({
         "version": airc_state::settings::desktop::VERSION,
         "countdowns": [
@@ -511,6 +518,27 @@ fn backup_racing_deletion_cannot_copy_a_partly_purged_group() {
         ]
     });
     fs::write(owner.dir.join("gui.yaml"), desktop.to_string()).unwrap();
+    Deletion {
+        owner,
+        group,
+        live,
+        message,
+        proof,
+    }
+}
+
+#[test]
+fn backup_racing_deletion_cannot_copy_a_partly_purged_group() {
+    use crate::common::{submit_deletion, succeeded};
+    use std::sync::Barrier;
+
+    let Deletion {
+        mut owner,
+        group,
+        live,
+        proof,
+        ..
+    } = prepared_deletion();
     owner.start();
     let lock = airc_state::upgrade::lock(&owner.dir.join("gui.yaml.lock")).unwrap();
 
@@ -602,4 +630,127 @@ fn assert_snapshot(copy: &Party, group: &str, live: &str, deleted: bool) {
     let desktop = fs::read_to_string(paths.gui_settings()).unwrap();
     assert_eq!(desktop.contains("Retiring countdown"), !deleted);
     assert!(desktop.contains("Keeping countdown"));
+}
+
+#[test]
+fn deletion_interrupted_before_receipt_commit_keeps_the_group_open() {
+    interrupt_deletion("lifecycle_receipt_committing", false);
+}
+
+#[test]
+fn deletion_interrupted_after_receipt_commit_resumes_without_a_marker() {
+    interrupt_deletion("lifecycle_receipt_committed", true);
+}
+
+#[test]
+fn deletion_interrupted_after_checkpoint_resumes_before_compaction() {
+    interrupt_deletion("history_purge_checkpointed", true);
+}
+
+fn interrupt_deletion(event: &str, committed: bool) {
+    use crate::cases::crash;
+    use airc_api::text::{hex, parse_channel};
+    use airc_crypto::Registry;
+    use airc_daemon::state::Journal;
+    use airc_proto::lifecycle::LifecycleProofRef;
+
+    let Deletion {
+        mut owner,
+        group,
+        live,
+        message,
+        proof,
+    } = prepared_deletion();
+    let paths = airc_state::Paths::at(&owner.dir);
+    let id = parse_channel(&group).unwrap();
+    let reference =
+        LifecycleProofRef::new(id.clone(), &fs::read(&proof).unwrap(), &Registry::default())
+            .unwrap();
+    let digest = hex(&reference.digest.bytes);
+    let ciphertext = chat_ciphertext(&paths, &message);
+    assert_snapshot(&owner, &group, &live, false);
+    crash::start(&mut owner, event, None);
+    assert_eq!(
+        owner.error(&[
+            "channel",
+            "delete",
+            &group,
+            "--proof",
+            proof.to_str().unwrap(),
+            "--confirm",
+            &group
+        ]),
+        ("connection_failed".into(), 1)
+    );
+    assert_eq!(owner.daemon_exit().code(), Some(crash::STOPPED));
+
+    // Inspect the stopped journal before daemon startup can finish the sweep.
+    assert!(contains_chat(&paths, &ciphertext));
+    let (deleted, pending) = Journal::inspect_history_purge(&paths).unwrap();
+    assert_eq!(deleted.contains(&id), committed);
+    assert_eq!(pending, committed);
+    let lifecycle = ["channel", "lifecycle", &group];
+    let read = ["message", "read", &group];
+    let lock = airc_state::upgrade::lock(&owner.dir.join("gui.yaml.lock")).unwrap();
+    owner.start();
+    if committed {
+        let status = owner.json(&lifecycle);
+        assert_eq!(status["state"], "deleted");
+        assert_eq!(status["proof"], digest);
+        assert_eq!(status["purge"], "pending");
+        assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
+    } else {
+        assert_eq!(owner.json(&lifecycle)["state"], "open");
+        assert_eq!(owner.chats(&group), ["Before deletion"]);
+        assert_snapshot(&owner, &group, &live, false);
+    }
+    assert_eq!(owner.chats(&live), ["Unrelated"]);
+    drop(lock);
+    if !committed {
+        assert_eq!(
+            crate::common::submit_deletion(&owner, &group, &proof),
+            digest
+        );
+    }
+    let status = owner.until(&lifecycle, |s| s["purge"] == "complete");
+    assert_eq!(status["proof"], digest);
+    assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
+    assert!(!contains_chat(&paths, &ciphertext));
+    owner.stop();
+    assert_snapshot(&owner, &group, &live, true);
+    owner.start();
+    assert_eq!(owner.json(&lifecycle)["proof"], digest);
+    assert_eq!(owner.error(&read), ("deleted_channel".into(), 1));
+    assert_eq!(owner.chats(&live), ["Unrelated"]);
+}
+
+fn chat_ciphertext(paths: &airc_state::Paths, message: &str) -> Vec<u8> {
+    let id = airc_api::text::parse_message(message).unwrap();
+    let (_journal, contents) = airc_daemon::state::Journal::open(paths).unwrap();
+    let registry = airc_crypto::Registry::default();
+    let chat = contents
+        .records
+        .iter()
+        .filter_map(airc_node::Stored::envelope)
+        .map(|signed| airc_proto::Envelope::open(signed, &registry).unwrap())
+        .find(|opened| opened.id == id)
+        .unwrap();
+    chat.envelope.body.sealed().unwrap().ciphertext.clone()
+}
+
+fn contains_chat(paths: &airc_state::Paths, ciphertext: &[u8]) -> bool {
+    assert!(ciphertext.len() >= 16);
+    let contains = |file: &[u8]| {
+        ciphertext
+            .windows(16)
+            .any(|part| file.windows(16).any(|window| window == part))
+    };
+    if contains(&fs::read(paths.journal()).unwrap()) {
+        return true;
+    }
+    match fs::read(paths.journal().with_extension("db-wal")) {
+        Ok(wal) => contains(&wal),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => panic!("cannot inspect journal WAL: {error}"),
+    }
 }

@@ -5,6 +5,7 @@ mod behaviour;
 mod channels;
 mod conversations;
 mod coordination;
+mod crash;
 mod discovery;
 #[cfg(unix)]
 mod fixtures;

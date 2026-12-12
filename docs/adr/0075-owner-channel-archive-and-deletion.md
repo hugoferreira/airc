@@ -752,6 +752,21 @@ unrelated history. Repeat with
 `cargo test --locked -p airc-cli --test cli backup_racing_deletion`.
 The scheduler determines which command reaches the daemon first.
 
+The [CLI interruption tests](../../crates/cli/tests/cli/runtime.rs) stop a
+loopback daemon without normal shutdown at three journal boundaries.
+Before the receipt append, the group reopened with its messages and the
+same deletion proof could be submitted again. After the append and after
+the purge checkpoint, the stopped journal reported the tombstone and
+pending cleanup. Both restarts refused reads while a desktop settings
+writer blocked cleanup. Neither restart needed the proof resubmitted.
+
+After cleanup, no 16-byte fragment of the sampled chat ciphertext remained
+in the live database or WAL. Saved messages and desktop countdowns for the
+deleted group were gone. The exact proof and unrelated history survived
+another restart. Repeat with
+`cargo test --locked -p airc-cli --test cli deletion_interrupted`.
+These process exits do not simulate power loss during an SQLite write.
+
 The [mixed-version process test](../../crates/cli/tests/cli/versions.rs)
 passed on loopback with the daemon from `87bd1637` as the member and
 then as the owner. That build supports deletion and proof receipts.
