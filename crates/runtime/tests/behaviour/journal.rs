@@ -92,7 +92,7 @@ impl Disk {
     }
 }
 
-#[given(regex = r"^the journal is (missing|current|version (?:18|34))$")]
+#[given(regex = r"^the journal is (missing|current|version (?:18|34|35))$")]
 fn existing(w: &mut Disk, kind: String) {
     if kind == "missing" {
         return;
@@ -109,19 +109,20 @@ fn rehearse(w: &mut Disk) {
     w.report = Some(Journal::rehearse(&w.paths).unwrap());
 }
 
-#[then(regex = r"^rehearsal finds (no journal|the current version|version (?:18|34))$")]
+#[then(regex = r"^rehearsal finds (no journal|the current version|version (?:18|34|35))$")]
 fn found(w: &mut Disk, what: String) {
     let found = match what.as_str() {
         "no journal" => None,
         "the current version" => Some(airc_store::VERSION),
         "version 18" => Some(18),
         "version 34" => Some(34),
+        "version 35" => Some(35),
         _ => unreachable!(),
     };
     assert_eq!(w.report.as_ref().unwrap().found, found);
     assert_eq!(w.report.as_ref().unwrap().reads, airc_store::VERSION);
 }
-#[then(regex = r"^rehearsal predicts (no backup|journal.db.v(?:18|34))$")]
+#[then(regex = r"^rehearsal predicts (no backup|journal.db.v(?:18|34|35))$")]
 fn predicted(w: &mut Disk, name: String) {
     let backup = (name != "no backup").then_some(name);
     assert_eq!(w.report.as_ref().unwrap().backup, backup);

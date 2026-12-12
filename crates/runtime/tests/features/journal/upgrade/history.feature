@@ -34,9 +34,10 @@ Feature: Read earlier checkpoints and their tails
         | 32      | 14     |
         | 33      | 15     |
         | 34      | 16     |
+        | 35      | 16     |
 
     Scenario: Recover the current layout
-      Given journal 35 with checkpoint 16 and a later message
+      Given journal 36 with checkpoint 16 and a later message
       When I open the journal
       Then the original checkpoint and one later message survive
 
@@ -78,3 +79,4 @@ Feature: Read earlier checkpoints and their tails
         | 33      | 15     |
         | 34      | 16     |
         | 35      | 16     |
+        | 36      | 16     |

@@ -92,3 +92,68 @@ impl Signable for Permission {
         )
     }
 }
+/// What the introducer can confirm to the participant who refused.
+/// Neither outcome authorises further contact disclosure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RefusalOutcome {
+    /// The exchange is closed without a commitment. Reveal no reason or
+    /// information about the opposite leg.
+    Closed,
+    /// Both approvals committed before the refusal reached the introducer.
+    AlreadyCommitted,
+}
+
+/// A signed response to one recipient's refusal, including a withdrawal.
+/// Only this recipient and the introducer should see the receipt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusalReceipt {
+    /// Coordinator that issued the original request.
+    pub introducer: PublicKey,
+    /// Digest of that signed request.
+    pub request: Digest,
+    /// Digest of the recipient's signed negative decision.
+    pub refusal: Digest,
+    /// Durable outcome at the coordinator.
+    pub outcome: RefusalOutcome,
+}
+
+impl Signable for RefusalReceipt {
+    const DOMAIN: &'static str = "airc/introduction/refusal-receipt/v1";
+    const MAX_PAYLOAD_BYTES: usize = limits::MAX_INTRODUCTION_BYTES;
+
+    fn signer(&self) -> &PublicKey {
+        &self.introducer
+    }
+
+    fn validate(&self, registry: &Registry) -> Result<()> {
+        if self.request.suite != self.introducer.suite {
+            return Err(Error::Invalid("wrong introduction receipt suite"));
+        }
+        validate_digest(&self.request, registry, "invalid receipted request")?;
+        validate_digest(&self.refusal, registry, "invalid receipted refusal")
+    }
+}
+
+impl RefusalReceipt {
+    /// Verify all three signatures and bind the receipt to this leg's
+    /// exact refusal. A receipt remains evidence after the deadline.
+    pub fn verify(
+        signed: &Signed<Self>,
+        leg: super::Leg<'_>,
+        registry: &Registry,
+    ) -> Result<RefusalOutcome> {
+        let receipt = signed.open(registry)?.value;
+        let request = leg.request.open(registry)?;
+        let refusal = leg.decision.open(registry)?;
+        if refusal.value.acceptance.is_some()
+            || refusal.value.recipient != request.value.recipient
+            || refusal.value.request != request.id
+            || receipt.introducer != request.value.introducer
+            || receipt.request != request.id
+            || receipt.refusal != refusal.id
+        {
+            return Err(Error::Invalid("unrelated introduction refusal receipt"));
+        }
+        Ok(receipt.outcome)
+    }
+}

@@ -3,7 +3,8 @@
 use super::{Error, Node, Sealed};
 use airc_crypto::{Digest, KemPublicKey, KemSecretKey, KeyFingerprint, PublicKey, Registry};
 use airc_proto::introduction::{
-    Binding, Choice, Confirmation, Contact, Decision, Disclosure, Leg, Permission, Relay, Request,
+    Binding, Choice, Confirmation, Contact, Decision, Disclosure, Leg, Permission, RefusalOutcome,
+    RefusalReceipt, Relay, Request,
 };
 use airc_proto::{
     Error::Invalid, IdemKey, Signed, TransportBinding, TransportKind, decode_strict, encode,
@@ -121,6 +122,8 @@ pub enum Response<'a> {
     Dismiss,
     /// Decline or request withdrawal of an uncommitted approval.
     Decline,
+    /// Record the coordinator's signed receipt for a local refusal.
+    Acknowledge(&'a Signed<RefusalReceipt>),
     /// Trust this specific introducer for this specific request.
     Accept {
         /// The verified key the participant explicitly selected.
@@ -163,6 +166,8 @@ pub enum ResponseStatus {
     },
     /// Locally closed. Retry Decline to send the refusal or withdrawal.
     RefusalPending,
+    /// A verified outcome recorded locally. Neither outcome permits release.
+    Acknowledged(RefusalOutcome),
     /// Chosen decision for the coordinator, including a refusal.
     Decision(Signed<Decision>),
     /// The recipient has withdrawn locally. Await coordinator acknowledgement.
@@ -222,7 +227,14 @@ enum State {
     Withdrawing(Signed<Decision>),
     Accepted(Box<Approval>),
     Expired,
-    RefusalPending { withdrawal: bool },
+    RefusalPending {
+        withdrawal: bool,
+    },
+    // Appended in journal 36. Do not renumber earlier variants.
+    Acknowledged {
+        refusal: Signed<Decision>,
+        receipt: Signed<RefusalReceipt>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -324,7 +336,7 @@ impl Node {
             .map(|bytes| Sealed::decode(bytes)?.open(suite, &key, &aad))
             .transpose()?;
         let unless = match action {
-            Response::Decline | Response::Dismiss => None,
+            Response::Decline | Response::Dismiss | Response::Acknowledge(_) => None,
             _ => Some(self.introduction_block_key(handle)?),
         };
         let mut held: Received = match &original {
@@ -339,7 +351,14 @@ impl Node {
         if held.request.open(&self.registry)?.id != handle.id {
             return Err(Invalid("wrong introduction request").into());
         }
-        let status = if now_ms >= handle.request.expires_ms || matches!(held.state, State::Expired)
+        // An already signed refusal can be settled after expiry. It has
+        // erased any approval and cannot authorise a new delivery.
+        let terminal = matches!(
+            held.state,
+            State::Declined(_) | State::Withdrawing(_) | State::Acknowledged { .. }
+        );
+        let status = if !terminal
+            && (now_ms >= handle.request.expires_ms || matches!(held.state, State::Expired))
         {
             held.state = State::Expired;
             ResponseStatus::Expired
@@ -371,6 +390,56 @@ impl Node {
         let state = &mut held.state;
         let actor = &handle.request.recipient;
         let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
+        if let State::Acknowledged { refusal, receipt } = state {
+            let verify = |proof| {
+                RefusalReceipt::verify(
+                    proof,
+                    Leg {
+                        request: &handle.signed,
+                        decision: refusal,
+                    },
+                    &self.registry,
+                )
+            };
+            let outcome = verify(receipt)?;
+            return match action {
+                Response::Acknowledge(other) if verify(other)? != outcome => {
+                    Err(Invalid("conflicting introduction refusal receipt").into())
+                }
+                Response::Acknowledge(_)
+                | Response::Receive
+                | Response::ResumeDecision
+                | Response::Decline => Ok(Status::Acknowledged(outcome)),
+                _ => Ok(Status::Closed),
+            };
+        }
+        if let Response::Acknowledge(receipt) = action {
+            let (State::Declined(refusal) | State::Withdrawing(refusal)) = state else {
+                return Err(Invalid("no signed introduction refusal pending").into());
+            };
+            let outcome = RefusalReceipt::verify(
+                receipt,
+                Leg {
+                    request: &handle.signed,
+                    decision: refusal,
+                },
+                &self.registry,
+            )?;
+            *state = State::Acknowledged {
+                refusal: refusal.clone(),
+                receipt: receipt.clone(),
+            };
+            return Ok(Status::Acknowledged(outcome));
+        }
+        if matches!(action, Response::Decline)
+            && matches!(state, State::Declined(_) | State::Withdrawing(_))
+            && (self.signing_hold().is_some()
+                || self
+                    .verify_current_delegation(&local.chain, actor, None, now_ms)
+                    .is_err())
+        {
+            return Ok(Status::RefusalPending);
+        }
         if matches!(action, Response::ResumeDecision) {
             if self.signing_hold().is_some() {
                 return Err(Error::SigningHeld);

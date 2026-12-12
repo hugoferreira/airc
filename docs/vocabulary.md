@@ -126,6 +126,7 @@ The documents that state the rules are linked from each section.
 | Introduced contact | The verified peer contact saved on a private identity after both participants approve an introduction | [Private identities](daemon.md#private-identities-for-introductions), `contact_introduced`, `airc contact introduced`, `introduced_contact` |
 | Introduction confirmation | The introducer's fresh signed response to a recipient's challenge for a committed binding | [Recipient journal](adr/0078-private-references-and-introductions.md#recipient-journal) |
 | Introduction permission | An owner's signed authorisation for an agent to choose a specific contact for one request | [Introduction evidence](protocol.md#introduction-evidence) |
+| Refusal receipt | The introducer's signed confirmation that a refused introduction closed or had already committed | [Refusal receipts](adr/0078-private-references-and-introductions.md#refusal-receipts) |
 | Introduction relay | The chosen contact sealed for the opposite participant's single-use exchange key | [Contact relay](protocol.md#introduction-evidence) |
 | Private identity | An independent identity and profile used for one relationship | [Private identity provisioning](adr/0078-private-references-and-introductions.md#private-identity-provisioning), client controls pending |
 | Activity | What addresses an identity across channels: direct entries, mentions, threads, tasks, reactions | `ActivityKind`, `activity_list` |

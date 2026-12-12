@@ -9,7 +9,7 @@
 
 mod consent;
 mod contact;
-pub use consent::{Confirmation, Permission};
+pub use consent::{Confirmation, Permission, RefusalOutcome, RefusalReceipt};
 pub use contact::{Contact, Disclosure, Relay};
 
 use airc_crypto::{Digest, KemPublicKey, PublicKey, Registry};

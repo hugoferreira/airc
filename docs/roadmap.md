@@ -22,7 +22,7 @@ similar impact, finish the work closest to verified completion first.
 | Order | ADR | Impact | Progress | Next milestone |
 |---|---|---|---|---|
 | 1 | [0075 Archive and deletion](adr/0075-owner-channel-archive-and-deletion.md) | **Critical**. Older copies can retain deleted content. | Clients distinguish proof receipt from signed archive and deletion claims. Neither establishes erasure. A [simulated partition](../crates/node/tests/features/sim/lifecycle/partition.feature) verified that a member and mailbox resolve competing archives and prefer deletion with the owner offline. A [former member](../crates/node/tests/features/sim/lifecycle/exchange.feature) at a new simulated endpoint received deletion from a restarted reader with the owner offline. Loopback checks covered archive backfill, restores on both sides of deletion and [mixed-version deletion](adr/0075-owner-channel-archive-and-deletion.md#verification) with either peer upgrading. Loopback tests verified recovery on both sides of tombstone commit and after the purge checkpoint. [Full and compact invitations](adr/0075-owner-channel-archive-and-deletion.md#proof-only-invitations) stayed pending with another holder online until the issuer returned. Deletion cleared join progress and stale records blocked backup. After deletion and restart, the issuer removed the expired compact verifier and served the proof through a second invitation. With the issuer offline, the invitee discarded the expired compact token and retained the pending archive across restart. A CLI backup racing deletion captured the open group or returned a retryable error. A [sponsored mailbox](adr/0075-owner-channel-archive-and-deletion.md#peer-delivery-and-durable-backfill) at its storage ceiling accepted deletion and delivered it after restart with the owner offline. [Daemon check](daemon.md#backup-and-restore) flags ambiguous temporary files for manual review. | Verify deletion after upgrading a peer that predates lifecycle proofs. |
-| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. [Recipient journals](adr/0078-private-references-and-introductions.md#recipient-journal) recovered consent and contacts. The chosen identities exchanged simulated DMs in all three suites. A [provisioned private identity](adr/0078-private-references-and-introductions.md#private-identity-provisioning) recovered its peer contact from backup and exchanged DMs over loopback. | Expose recovered requests to clients. Add withdrawal acknowledgement, rollback checks, authenticated delivery and consent controls before enabling introductions. |
+| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. [Recipient journals](adr/0078-private-references-and-introductions.md#recipient-journal) recovered consent and contacts. The chosen identities exchanged simulated DMs in all three suites. A [provisioned private identity](adr/0078-private-references-and-introductions.md#private-identity-provisioning) recovered its peer contact from backup and exchanged DMs over loopback. | Expose recovered requests to clients. Add rollback checks, authenticated delivery and consent controls before enabling introductions. |
 | 3 | [0074 MCP message delivery](adr/0074-mcp-message-delivery.md) | **High**. Agents need to complete assigned work with MCP alone. | Codex and Claude Code [completed prompted workflows](adr/0074-mcp-message-delivery.md#tool-only-trials) as primary and helper. Neither subscribed to the inbox. | Verify autonomous wake-up separately from stdio delivery, including busy and disconnected sessions and thread and identity checks. |
 | 4 | [0071 GitLab admission](adr/0071-company-gitlab-channel-admission.md) | **Medium**. Teams using GitLab need operator review. Ordinary grants and invitations remain available. | Revised workflow implemented in [PR #6](https://github.com/hugoferreira/airc/pull/6). | Integrate the revision and rehearse it on the destination GitLab instance. The earlier live trial covered a different revision. |
 
@@ -203,7 +203,7 @@ and records the checks retained in Rust. Accepted ADR 0044 covers the
 State migration. The proposed [Keys migration](adr/0042-keys-behaviour-tests.md)
 covers upgrades, protection and rotation. The proposed
 [Runtime migration](adr/0045-runtime-behaviour-tests.md) covers the outbox,
-driver recording, journal versions 17–35 and rehearsal. Both sets of
+driver recording, journal versions 17–36 and rehearsal. Both sets of
 features run locally. Proposed ADRs 0046 and 0048–0053 cover Desktop,
 MCP, Mailbox, the command line, the local API, the network and the
 remaining Protocol and Crypto migrations.
@@ -418,7 +418,7 @@ verified sync in both directions with a build that predates the name frame.
 ### Private references and introductions
 
 Both recipients must explicitly trust the introducer for this exchange.
-Journal 35 records each decision. The recipient checks a fresh signed
+The journal records each decision. The recipient checks a fresh signed
 confirmation before sending or retrying an [encrypted contact relay](protocol.md#introduction-evidence).
 [Recovery scenarios](../crates/runtime/tests/features/journal/recording/contact-exchange.feature)
 reopened separate SQLite journals, repeated delivery and recovered the
@@ -440,9 +440,12 @@ its first read. Helpers were refused.
 
 The [journal scan](adr/0078-private-references-and-introductions.md#discovering-saved-introductions)
 recovered both roles after losing the local handles. A recovered request
-cannot reopen a missing refusal. Expose current requests to clients,
-acknowledge withdrawals and add consent operations, suggestions and
-desktop controls.
+cannot reopen a missing refusal. Journal 36 stores [signed refusal receipts](adr/0078-private-references-and-introductions.md#refusal-receipts).
+[Recipient scenarios](../crates/runtime/tests/features/journal/recording/recipient.feature)
+verified both orders of a withdrawal racing the second approval. A failed
+write and a lost reply remained retryable after restart. The fixtures
+pass the evidence directly. Expose current requests to clients and add
+consent operations, suggestions and desktop controls.
 
 ### Open design questions
 

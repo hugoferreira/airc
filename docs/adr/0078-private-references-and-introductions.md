@@ -253,8 +253,7 @@ withdrawal stops disclosure even during a signing hold. Signing the
 refusal can wait until the hold clears. A block covers all requests from
 this introducer to the local identity. The conditional write checks the
 block in the same SQLite statement, even on an unchanged delivery retry.
-An explicit refusal can still be sent. The recipient needs an
-acknowledgement from the coordinator to resolve a pending withdrawal.
+The recipient can still send a refusal and record its receipt.
 
 Before releasing a contact, the recipient generates a fresh challenge
 in memory. The coordinator checks the committed row and signs the
@@ -328,6 +327,33 @@ endpoint claim expires with the exchange and is omitted from the result.
 Controls for choosing, unlocking and managing private identities remain
 open.
 
+### Refusal receipts
+
+A driver submits the signed refusal or withdrawal to Alice with
+`Action::Refuse`. Alice checks the recipient and the exact issued request.
+She signs a [receipt](../protocol.md#introduction-evidence) only after
+the journal confirms the outcome. A signing hold can delay this reply
+without keeping an uncommitted request open. Send it only to the refusing
+recipient. Neither outcome supplies a binding or permits contact release.
+
+- `Closed` means the exchange ended without commitment. A late approval
+  cannot reopen it.
+- `AlreadyCommitted` means Alice recorded both approvals first. The
+  withdrawing recipient still withholds its contact. The receipt cannot
+  recall anything already disclosed.
+
+The recipient records the verified outcome with `Response::Acknowledge`.
+It rejects a conflicting outcome. An existing signed refusal can be
+retried after expiry, including when a receipt was lost. An unsigned
+refusal under a hold expires with the request. A replay cannot revive
+consent. These guarantees apply to the current journals. Restoring an
+earlier coordinator backup still requires revalidation.
+
+Journal 36 preserves version 35 rows and saves the second request digest
+when closing an exchange that issued both requests. A version 35 row
+already closed without that digest cannot prove that Bob's request was
+issued, so Alice refuses to sign a receipt for it.
+
 ## Verification
 
 [Coordinator scenarios](../../crates/runtime/tests/features/journal/recording/introductions.feature)
@@ -345,6 +371,10 @@ cover refusal, silent dismissal, wrong trust, a shared endpoint, agent
 permission, failure to save, withdrawal under a signing hold, a racing
 block, expiry and replayed confirmations. The signing hold case failed
 before the local withdrawal could be saved independently of signing.
+Synthetic version 35 journals retained pending rows and upgrade copies.
+The receipt tests inject failed writes on both sides, retry after expiry,
+reject a receipt for the other leg and race withdrawal against commitment.
+Protocol tests check signed receipts in all three suites.
 
 [Contact exchange](../../crates/runtime/tests/features/journal/recording/contact-exchange.feature)
 uses separate local nodes and SQLite journals for Alice, Bob, Charlie

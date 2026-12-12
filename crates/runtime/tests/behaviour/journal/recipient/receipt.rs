@@ -1,0 +1,257 @@
+//! Signed outcomes travel only to the participant who refused.
+use super::*;
+use RefusalOutcome::{AlreadyCommitted, Closed};
+use airc_node::introduction::Closure;
+use airc_proto::introduction::{RefusalOutcome, RefusalReceipt};
+
+fn coordinate(e: &mut Exchange, action: Action<'_>, now: u64) -> airc_node::Result<Progress> {
+    e.alice
+        .journal
+        .as_mut()
+        .unwrap()
+        .coordinate_introduction(&mut e.alice.node, &e.handle, action, now)
+        .unwrap()
+}
+
+fn receipt(e: &mut Exchange, decision: &Signed<Decision>, now: u64) -> Signed<RefusalReceipt> {
+    let Progress::Receipt(proof) = coordinate(e, Action::Refuse(decision), now).unwrap() else {
+        panic!("expected only a refusal receipt")
+    };
+    proof
+}
+
+fn pending(side: &mut Side, now: u64) -> Signed<Decision> {
+    match side.act(Response::ResumeDecision, now).unwrap() {
+        Status::Withdrawing(value) | Status::Decision(value) => {
+            assert!(
+                value
+                    .open(side.node.registry())
+                    .unwrap()
+                    .value
+                    .acceptance
+                    .is_none()
+            );
+            value
+        }
+        _ => panic!("expected a signed refusal"),
+    }
+}
+
+fn settle(side: &mut Side, proof: &Signed<RefusalReceipt>, expected: RefusalOutcome, now: u64) {
+    assert!(
+        matches!(side.act(Response::Acknowledge(proof), now).unwrap(), Status::Acknowledged(actual) if actual == expected)
+    );
+    side.restart();
+    for response in [
+        Response::Acknowledge(proof),
+        Response::ResumeDecision,
+        Response::Decline,
+        Response::Receive,
+    ] {
+        assert!(
+            matches!(side.act(response, now).unwrap(), Status::Acknowledged(actual) if actual == expected)
+        );
+    }
+    assert!(matches!(
+        side.accept(ContactChoice::Primary, None).unwrap(),
+        Status::Closed
+    ));
+    let mut contradictory = proof.open(side.node.registry()).unwrap().value;
+    contradictory.outcome = match expected {
+        Closed => AlreadyCommitted,
+        AlreadyCommitted => Closed,
+    };
+    let other = Signed::seal(
+        &contradictory,
+        &signing("Alice", side.key.suite).0,
+        side.node.registry(),
+    )
+    .unwrap();
+    assert!(side.act(Response::Acknowledge(&other), now).is_err());
+    assert!(
+        matches!(side.act(Response::Receive, now).unwrap(), Status::Acknowledged(actual) if actual == expected)
+    );
+}
+
+// First and Declined use the unchanged journal 35 encoding.
+fn upgrade(side: &mut Side, key: &[u8]) {
+    let paths = Paths::at(side.temp.path());
+    let old = side.journal.take().unwrap().private(key).unwrap().unwrap();
+    rusqlite::Connection::open(paths.journal())
+        .unwrap()
+        .pragma_update(None, "user_version", 35)
+        .unwrap();
+    let (journal, _) = Journal::open(&paths).unwrap();
+    let backup = paths.dir.join("journal.db.v35");
+    assert_eq!(airc_store::inspect(&backup).unwrap(), Some(35));
+    assert_eq!(
+        airc_store::read_private(&backup, key).unwrap().unwrap(),
+        old
+    );
+    assert_eq!(journal.private(key).unwrap().unwrap(), old);
+    side.journal = Some(journal);
+    side.restart();
+}
+
+#[when("Alice and Charlie upgrade their pending journals from version 35")]
+fn upgrade_pending(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    upgrade(&mut e.alice, &e.handle.journal_key());
+    let key = e.charlie.request.as_ref().unwrap().journal_key();
+    upgrade(&mut e.charlie, &key);
+}
+
+fn fail_write(side: &Side) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(Paths::at(side.temp.path()).journal()).unwrap();
+    conn.execute_batch("CREATE TRIGGER refuse BEFORE UPDATE ON private_state BEGIN SELECT RAISE(ABORT, 'receipt failure'); END;").unwrap();
+    conn
+}
+
+#[then("each failed journal write leaves the refusal safe to retry after restart")]
+fn failed_writes(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let no = pending(&mut e.charlie, 5);
+    let conn = fail_write(&e.alice);
+    let a = &mut e.alice;
+    let result = a.journal.as_mut().unwrap().coordinate_introduction(
+        &mut a.node,
+        &e.handle,
+        Action::Refuse(&no),
+        6,
+    );
+    assert!(
+        matches!(result,Err(Error::Store(error)) if error.to_string().contains("receipt failure"))
+    );
+    conn.execute_batch("DROP TRIGGER refuse").unwrap();
+    e.alice.restart();
+    assert!(matches!(
+        coordinate(e, Action::Resume, 7),
+        Ok(Progress::First(_))
+    ));
+    let proof = receipt(e, &no, 8);
+    let c = &mut e.charlie;
+    let conn = fail_write(c);
+    let result = c.journal.as_mut().unwrap().respond_to_introduction(
+        &mut c.node,
+        c.request.as_ref().unwrap(),
+        Response::Acknowledge(&proof),
+        9,
+    );
+    assert!(
+        matches!(result,Err(Error::Store(error)) if error.to_string().contains("receipt failure"))
+    );
+    conn.execute_batch("DROP TRIGGER refuse").unwrap();
+    c.restart();
+    assert_eq!(pending(c, 101), no);
+    e.alice.restart();
+    let retry = receipt(e, &no, 102);
+    assert_eq!(
+        retry.open(e.alice.node.registry()).unwrap().value,
+        proof.open(e.alice.node.registry()).unwrap().value
+    );
+    settle(&mut e.charlie, &retry, Closed, 103);
+}
+
+#[given("Alice has sent Bob the second request and awaits his decision")]
+fn second(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    e.charlie.approve(ContactChoice::Primary);
+    let yes = e.charlie.decision.clone().unwrap();
+    assert!(coordinate(e, Action::Refuse(&yes), 5).is_err());
+    let Progress::Second(request) = coordinate(e, Action::Answer(&yes), 6).unwrap() else {
+        panic!("expected Bob's request")
+    };
+    e.bob.receive(request);
+}
+
+#[then("a hold delays the receipt and each refusal needs its own proof")]
+fn held(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let no = pending(&mut e.charlie, 12);
+    e.alice
+        .node
+        .hold_signing(airc_node::HoldReason::OlderJournal, [], 13);
+    assert_eq!(
+        coordinate(e, Action::Refuse(&no), 14).unwrap(),
+        Progress::Closed(Closure::Withdrawn)
+    );
+    e.alice.restart();
+    e.alice.node.release_signing(None);
+    let first = receipt(e, &no, 15);
+    assert!(e.bob.act(Response::Acknowledge(&first), 16).is_err());
+    e.bob.approve(ContactChoice::Primary);
+    let late = e.bob.decision.clone().unwrap();
+    assert_eq!(
+        coordinate(e, Action::Answer(&late), 17).unwrap(),
+        Progress::Closed(Closure::Withdrawn)
+    );
+    assert!(matches!(
+        e.bob.act(Response::Decline, 18),
+        Ok(Status::Withdrawing(_))
+    ));
+    assert!(e.bob.act(Response::Acknowledge(&first), 19).is_err());
+    let other = pending(&mut e.bob, 20);
+    let proof = receipt(e, &other, 21);
+    assert!(e.charlie.act(Response::Acknowledge(&proof), 22).is_err());
+    settle(&mut e.bob, &proof, Closed, 23);
+    e.charlie
+        .node
+        .hold_signing(airc_node::HoldReason::OlderJournal, [], 24);
+    assert!(matches!(
+        e.charlie.act(Response::Decline, 25).unwrap(),
+        Status::RefusalPending
+    ));
+    block(&mut e.charlie);
+    assert!(matches!(
+        e.charlie.act(Response::Acknowledge(&first), 26).unwrap(),
+        Status::Acknowledged(Closed)
+    ));
+}
+
+#[then("a stale withdrawal cannot claim to have closed a committed exchange")]
+fn stale_receipt(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let no = pending(&mut e.charlie, 12);
+    let key = e.handle.journal_key();
+    let prior = e
+        .alice
+        .journal
+        .as_ref()
+        .unwrap()
+        .private(&key)
+        .unwrap()
+        .unwrap();
+    let (mut other, _) = participant("Alice", "Alice", 3, e.alice.key.suite);
+    let delayed = other
+        .prepare_introduction(&e.handle, Action::Refuse(&no), Some(&prior), 13)
+        .unwrap();
+    e.bob.approve(ContactChoice::Primary);
+    let yes = e.bob.decision.clone().unwrap();
+    assert!(matches!(
+        coordinate(e, Action::Answer(&yes), 14),
+        Ok(Progress::Committed(_))
+    ));
+    let (mut stale, _) = airc_store::Log::open(&Paths::at(e.alice.temp.path()).journal()).unwrap();
+    assert_eq!(
+        delayed
+            .commit(|next| stale.compare_exchange_private(&key, Some(&prior), next.unwrap()))
+            .unwrap(),
+        Err(airc_proto::Error::Invalid("stale introduction state").into())
+    );
+    drop(stale);
+    let mut evidence = confirm(&mut e.alice, &e.handle, &mut e.charlie);
+    let proof = receipt(e, &no, 19);
+    settle(&mut e.charlie, &proof, AlreadyCommitted, 19);
+    let challenge = evidence.challenge.take().unwrap();
+    assert!(matches!(
+        e.charlie.release(&evidence, challenge).unwrap(),
+        Status::Closed
+    ));
+    e.alice.restart();
+    let proof = receipt(e, &no, 101);
+    settle(&mut e.charlie, &proof, AlreadyCommitted, 102);
+    assert_eq!(
+        coordinate(e, Action::Resume, 30).unwrap(),
+        Progress::Closed(Closure::DeliveryExpired)
+    );
+}

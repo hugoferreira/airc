@@ -93,6 +93,7 @@ with a link to the Rust binding for each runner.
 | Then | `^the introduction fails with "([^"]+)"$` | [Protocol](../behaviour/introduction.rs) |
 | Then | `each recipient verifies only their own binding and the opposite contact` | [Protocol](../behaviour/introduction.rs) |
 | Then | `a different introducer cannot replace the binding` | [Protocol](../behaviour/introduction.rs) |
+| Then | `a refusal receipt binds Alice to the exact negative decision` | [Protocol](../behaviour/introduction.rs) |
 | Then | `the first decision cannot start the second request` | [Protocol](../behaviour/introduction.rs) |
 | Then | `Alice cannot open the intended second request with a different salt` | [Protocol](../behaviour/introduction.rs) |
 | Then | `only the opposite recipient opens each relayed contact` | [Protocol](../behaviour/introduction.rs) |

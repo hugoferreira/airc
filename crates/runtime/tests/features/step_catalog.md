@@ -34,10 +34,10 @@ with a link to the Rust binding for each runner.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `^the journal is (missing\|current\|version (?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
+| Given | `^the journal is (missing\|current\|version (?:18\|34\|35))$` | [Runtime](../behaviour/journal.rs) |
 | When | `I rehearse the journal upgrade` | [Runtime](../behaviour/journal.rs) |
-| Then | `^rehearsal finds (no journal\|the current version\|version (?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
-| Then | `^rehearsal predicts (no backup\|journal.db.v(?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
+| Then | `^rehearsal finds (no journal\|the current version\|version (?:18\|34\|35))$` | [Runtime](../behaviour/journal.rs) |
+| Then | `^rehearsal predicts (no backup\|journal.db.v(?:18\|34\|35))$` | [Runtime](../behaviour/journal.rs) |
 | Then | `the journal is unchanged with no upgrade copy or scratch directory` | [Runtime](../behaviour/journal.rs) |
 | Given | `^a rehearsal directory with (a held lock\|an unlocked file\|no lock file)$` | [Runtime](../behaviour/journal.rs) |
 | When | `I clean up stale rehearsals` | [Runtime](../behaviour/journal.rs) |
@@ -136,6 +136,11 @@ with a link to the Rust binding for each runner.
 | Then | `the agent can retry the same decision after restart without a second permission` | [Runtime](../behaviour/journal/recipient.rs) |
 | Given | `Charlie approves using Cedar and Alice obtains both approvals` | [Runtime](../behaviour/journal/recipient.rs) |
 | When | `Charlie withdraws locally before receiving the binding` | [Runtime](../behaviour/journal/recipient.rs) |
+| Then | `a stale withdrawal cannot claim to have closed a committed exchange` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `a hold delays the receipt and each refusal needs its own proof` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Given | `Alice has sent Bob the second request and awaits his decision` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `each failed journal write leaves the refusal safe to retry after restart` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| When | `Alice and Charlie upgrade their pending journals from version 35` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `the restarted recipient refuses the late binding and can retry the withdrawal` | [Runtime](../behaviour/journal/recipient.rs) |
 | Then | `an earlier confirmation does not answer a fresh challenge after restart` | [Runtime](../behaviour/journal/recipient.rs) |
 | Then | `the wrong binding cannot authorise a release` | [Runtime](../behaviour/journal/recipient.rs) |

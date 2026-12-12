@@ -22,7 +22,7 @@ pub use backup::copy;
 
 /// Version of the database layout and of the records in it, kept in
 /// SQLite's `user_version`.
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 
 const PRIVATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS private_state (
     key BLOB PRIMARY KEY,
@@ -346,6 +346,10 @@ fn step(
         // value means no exchanges. Version 34 checkpoint and tail bytes
         // retain their meaning, as do the existing private rows.
         34 => Ok(()),
+        // 36 adds refusal receipts and retains the issued second request
+        // digest on closure. Both are new sealed state variants. Existing
+        // encrypted rows, replica checkpoints and records need no rewrite.
+        35 => Ok(()),
         _ => Err("this build holds no upgrade from that version".to_owned()),
     }
 }

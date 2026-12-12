@@ -56,3 +56,18 @@ Feature: Deciding and recovering an introduction as a recipient
     Given Charlie approves using Cedar and Alice obtains both approvals
     When Charlie observes the exclusive deadline
     Then a fresh confirmation cannot revive expired consent after restart
+
+  Scenario: A lost receipt survives upgrade, failed writes and expiry
+    When Charlie declines the saved request
+    And Alice and Charlie upgrade their pending journals from version 35
+    Then each failed journal write leaves the refusal safe to retry after restart
+
+  Scenario: An early withdrawal closes both requests without disclosing either decision
+    Given Alice has sent Bob the second request and awaits his decision
+    When Charlie withdraws locally before receiving the binding
+    Then a hold delays the receipt and each refusal needs its own proof
+
+  Scenario: Bob's approval wins the race with Charlie's withdrawal
+    Given Alice has sent Bob the second request and awaits his decision
+    When Charlie withdraws locally before receiving the binding
+    Then a stale withdrawal cannot claim to have closed a committed exchange

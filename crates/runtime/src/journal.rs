@@ -594,7 +594,10 @@ impl Journal {
         now_ms: u64,
     ) -> Result<airc_node::Result<airc_node::introduction::ResponseStatus>, Error> {
         use airc_node::introduction::{Response, ResponseStatus};
-        if !matches!(action, Response::Decline | Response::Dismiss) {
+        if !matches!(
+            action,
+            Response::Decline | Response::Dismiss | Response::Acknowledge(_)
+        ) {
             let marker = match node.introduction_block_key(handle) {
                 Ok(key) => key,
                 Err(error) => return Ok(Err(error)),

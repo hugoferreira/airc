@@ -334,7 +334,16 @@ requires a [confirmation](../crates/proto/src/introduction/consent.rs)
 signed by that coordinator over the exact binding digest and a fresh
 32-byte challenge. An agent also needs its owner's signed permission
 for the request and selected identity. These statements use separate
-version-one signing domains. No DM or sync frame carries this evidence.
+version-one signing domains.
+
+The introducer signs a [refusal receipt](adr/0078-private-references-and-introductions.md#refusal-receipts)
+over the introducer key, signed request digest, signed refusal digest
+and outcome in the `airc/introduction/refusal-receipt/v1` domain. The
+recipient verifies all three signatures against the saved request and
+negative decision. A receipt reveals neither the opposite key nor the
+reason an uncommitted exchange closed.
+
+No DM or sync frame carries this evidence.
 A fresh proof authenticates the coordinator's current response. A
 coordinator restored from a stale backup may have lost a withdrawal.
 

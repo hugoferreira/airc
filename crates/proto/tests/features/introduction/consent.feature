@@ -9,6 +9,7 @@ Feature: Trust in one private introduction
       Then each recipient verifies only their own binding and the opposite contact
       And only the opposite recipient opens each relayed contact
       And a different introducer cannot replace the binding
+      And a refusal receipt binds Alice to the exact negative decision
       And Alice cannot open the intended second request with a different salt
       And a signed choice inconsistent with the committed identity prevents disclosure
 

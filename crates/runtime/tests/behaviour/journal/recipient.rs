@@ -1,5 +1,8 @@
 //! Protocol evidence is passed explicitly between independent journals.
 //! Only the eventual DM uses the node's normal synchronisation protocol.
+#[path = "recipient/receipt.rs"]
+mod receipt;
+
 use super::*;
 use airc_crypto::{
     PublicKey, SecretKey, SeededEntropy, SuiteId,

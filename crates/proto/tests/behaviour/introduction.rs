@@ -428,3 +428,75 @@ fn inconsistent_choice(w: &mut Protocol) {
         ));
     }
 }
+#[then("a refusal receipt binds Alice to the exact negative decision")]
+fn receipt(w: &mut Protocol) {
+    use airc_proto::introduction::{RefusalOutcome, RefusalReceipt};
+    let c = case(w);
+    let registry = Registry::default();
+    let (alice, introducer) = key(c.suite, "Alice");
+    let (charlie, recipient) = key(c.suite, "Charlie");
+    let request = c.first.request.open(&registry).unwrap().id;
+    let (negative, opened) = Signed::seal_opened(
+        Decision {
+            recipient,
+            request: request.clone(),
+            acceptance: None,
+            trusted_introducer: None,
+        },
+        &charlie,
+        &registry,
+    )
+    .unwrap();
+    let leg = || Leg {
+        request: &c.first.request,
+        decision: &negative,
+    };
+    let value = RefusalReceipt {
+        introducer,
+        request,
+        refusal: opened.id,
+        outcome: RefusalOutcome::Closed,
+    };
+    let proof = Signed::seal(&value, &alice, &registry).unwrap();
+    let verify = |proof| RefusalReceipt::verify(proof, leg(), &registry);
+    assert_eq!(verify(&proof).unwrap(), RefusalOutcome::Closed);
+    let mut changed = value.clone();
+    changed.outcome = RefusalOutcome::AlreadyCommitted;
+    let forged = Signed::from_parts(
+        airc_proto::encode(&changed).unwrap(),
+        proof.signature().clone(),
+    );
+    assert!(verify(&forged).is_err());
+    let (dana, other) = key(c.suite, "Dana");
+    let wrong = Signed::seal(
+        &RefusalReceipt {
+            introducer: other,
+            ..value.clone()
+        },
+        &dana,
+        &registry,
+    )
+    .unwrap();
+    assert!(verify(&wrong).is_err());
+    let wrong = Signed::seal(
+        &RefusalReceipt {
+            request: c.second.request.open(&registry).unwrap().id,
+            ..value.clone()
+        },
+        &alice,
+        &registry,
+    )
+    .unwrap();
+    assert!(verify(&wrong).is_err());
+    let approval = Signed::seal(
+        &RefusalReceipt {
+            refusal: c.first.decision.open(&registry).unwrap().id,
+            ..value
+        },
+        &alice,
+        &registry,
+    )
+    .unwrap();
+    assert!(verify(&approval).is_err());
+    assert!(RefusalReceipt::verify(&approval, c.first.leg(), &registry).is_err());
+}
