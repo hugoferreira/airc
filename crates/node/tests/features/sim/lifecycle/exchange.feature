@@ -70,3 +70,26 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     And Ben records received lifecycle evidence
     Then the replica for Ben holds no selected lifecycle proof
     And the replica for Ben holds no pending archive
+
+  Rule: A holder's latest deletion claim expires one minute after issue
+
+    Background:
+      Given Alice creates a channel
+      And Ben joins as a writer
+      And the replicas synchronize
+      And the lifecycle statement deletes the group
+      When Alice approves the lifecycle statement as the creating owner
+      And the parties package the portable lifecycle proof as "deletion"
+      And Alice prepares receipt of "deletion"
+      And the prepared receipt is replayed after commit
+      And the replicas synchronize
+      And Ben records received lifecycle evidence
+      And Ben completes local purge and sends a deletion claim to Alice
+
+    Scenario: Replay does not extend the lifetime of a deletion claim
+      When Alice receives Ben's deletion claim twice
+      Then Alice has a deletion claim from Ben until one minute after the latest issue time
+
+    Scenario: An older claim that arrives last does not shorten the lifetime of a newer claim
+      When Alice receives Ben's deletion claims in reverse order
+      Then Alice has a deletion claim from Ben until one minute after the latest issue time

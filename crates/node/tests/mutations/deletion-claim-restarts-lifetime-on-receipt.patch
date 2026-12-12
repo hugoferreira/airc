@@ -1,0 +1,6 @@
+--- a/crates/node/src/node/lifecycle_exchange.rs
++++ b/crates/node/src/node/lifecycle_exchange.rs
+@@ -209,2 +209,3 @@
+         let reports = &mut self.lifecycle_transfers.applied;
++        let expires = now_ms.saturating_add(PULL_TIMEOUT_MS);
+         let key = (peer.clone(), claim.proof.channel);

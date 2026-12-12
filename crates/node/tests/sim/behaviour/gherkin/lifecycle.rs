@@ -1,12 +1,11 @@
+use super::*;
 use airc_proto::lifecycle::{
-    ArchiveBoundary, ArchiveStructuralRange, LifecycleApproval, LifecycleApprover,
+    ArchiveBoundary, ArchiveStructuralRange, DeletionClaim, LifecycleApproval, LifecycleApprover,
     LifecycleAuthorityHead, LifecycleEvidence, LifecycleProof, LifecycleSeatTransfer,
     LifecycleStatement, SeatTransferStatement,
 };
 use airc_proto::migration::{MigrationHead, MigrationHistory};
 use airc_proto::owner::{OwnerChange, OwnerRecord, RecoveryPolicy, VerifiedOwnerHistory};
-
-use super::*;
 
 #[derive(Default)]
 pub(super) struct Example {
@@ -22,6 +21,7 @@ pub(super) struct Example {
     outcome: Option<Result<(), Error>>,
     history_archives: Option<(airc_node::HistoryExport, airc_node::HistoryExport)>,
     queued_history: Option<airc_node::OutboundDatagram>,
+    latest_claim_ms: Option<u64>,
 }
 
 #[given(
@@ -985,9 +985,17 @@ fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
     node.send_deletion_claim(&c.id, &c.participants[&actor].1, &[peer].into(), now);
 }
 
-#[then(regex = r"^(\w+) has (a|no) deletion claim from (\w+)$")]
-fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
-    let c = s.channel();
+#[then(
+    regex = r"^(\w+) has (a|no) deletion claim from (\w+)( until one minute after the latest issue time)?$"
+)]
+fn deletion_claim(
+    s: &mut Scenario,
+    actor: String,
+    expected: String,
+    sender: String,
+    lifetime: String,
+) {
+    let c = s.channel.as_mut().unwrap();
     let now = c.world.now_ms;
     let node = c.world.node(&c.participants[&actor].0);
     let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
@@ -996,7 +1004,13 @@ fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: Str
             .any(|peer| peer == &c.participants[&sender].0)
     };
     assert_eq!(claims(now), expected == "a");
-    assert!(!claims(now + 60_000));
+    if lifetime.is_empty() {
+        assert!(!claims(now + 60_000));
+    } else {
+        let expires = s.lifecycle.latest_claim_ms.unwrap() + 60_000;
+        assert!(claims(expires - 1));
+        assert!(!claims(expires));
+    }
 }
 
 #[when(
@@ -1010,7 +1024,7 @@ fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: St
     let node = c.world.node(&to);
     let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
     let (secret, signer) = key(&actor);
-    let mut claim = airc_proto::lifecycle::DeletionClaim {
+    let mut claim = DeletionClaim {
         proof: proof.clone(),
         signer,
         transport: airc_proto::TransportKind::InMemory,
@@ -1033,4 +1047,33 @@ fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: St
     }
     let bytes = claim.sign(&secret, node.registry()).unwrap();
     node.handle(&airc_net::Datagram { from, to, bytes }, now);
+}
+
+#[when(regex = r"^(\w+) receives (\w+)'s deletion (claim twice|claims in reverse order)$")]
+fn deliver_claims(s: &mut Scenario, receiver: String, sender: String, order: String) {
+    let c = s.channel();
+    let (from, signer) = &c.participants[&sender];
+    let to = &c.participants[&receiver].0;
+    let take_claim = |node: &mut Node| {
+        node.take_outbox()
+            .into_iter()
+            .find(|d| d.to == *to && DeletionClaim::recognizes(&d.bytes))
+            .expect("a signed deletion claim")
+    };
+    let original = take_claim(c.world.node(from));
+    let latest = if order == "claim twice" {
+        original.clone()
+    } else {
+        c.world.advance_to(c.world.now_ms + 1);
+        let now = c.world.now_ms;
+        let node = c.world.node(from);
+        node.send_deletion_claim(&c.id, signer, &[to.clone()].into(), now);
+        take_claim(node)
+    };
+    let issued = c.world.now_ms;
+    c.world.node(to).handle(&latest, issued);
+    // The original must still be valid when it arrives last.
+    c.world.advance_to(issued + 1);
+    c.world.node(to).handle(&original, issued + 1);
+    s.lifecycle.latest_claim_ms = Some(issued);
 }
