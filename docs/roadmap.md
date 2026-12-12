@@ -32,9 +32,10 @@ partitions and older peers. A successful local purge
 cannot establish erasure elsewhere.
 [Release checks](adr/0075-owner-channel-archive-and-deletion.md#verification)
 
-[ADR 0079](adr/0079-browser-wasm-client.md) proposes a WebAssembly client
-with private token login and temporary guest readers. It is unranked.
-First verify a browser login and the delivery cutoff at guest expiry.
+The [WASM client](browser.md) of [ADR 0079](adr/0079-browser-wasm-client.md)
+passed a headless Chrome rehearsal with a writer and a guest. Two idle
+WebSocket clients closed at guest expiry in a separate loopback test.
+Verify lifecycle races, interrupted admission and load before public deployment.
 
 [ADR 0080](adr/0080-public-development-and-replay.md) proposes public
 viewing of AiRC development in AiRC. It is unranked. Start with a reviewed

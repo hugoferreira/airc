@@ -35,8 +35,6 @@ pub(crate) use activity::reaction_probe;
 pub(crate) use details::Details;
 pub(crate) use kind::{REASONS, reason_label};
 
-pub(crate) const INSET: f32 = 20.0;
-const TEXT_LEFT: f32 = 66.0;
 /// A card: where its label and its text start below the top of its frame,
 /// the space kept below the frame, and the height all of it adds to a row.
 const CARD_LABEL: f32 = 9.0;
@@ -50,22 +48,8 @@ const EDITED_HEIGHT: f32 = 18.0;
 /// The height of the line that links an entry to the one it refers to.
 const REFERENCE_HEIGHT: f32 = 22.0;
 
-/// The space between a card's frame and its text, left and right together.
-const CARD_PADDING: f32 = 24.0;
-
-/// Share of a row's usable width that its text fills.
-const TEXT_SHARE: f32 = 0.9;
-
-/// Width at which the text of a row `width` points wide wraps: 90% of what
-/// is left beside the avatar and inside the insets, and inside the frame of
-/// a card. The other 10% stays clear at the right.
-pub(crate) fn text_width(width: f32, card: bool) -> f32 {
-    let usable = width - TEXT_LEFT - INSET - if card { CARD_PADDING } else { 0.0 };
-    (usable * TEXT_SHARE).max(40.0)
-}
-const AVATAR_OVERSHOOT: f32 = 1.0;
-/// Cap height of the author font as a fraction of its size.
-const CAP_HEIGHT: f32 = 0.72;
+use airc_conversation::{CARD_PADDING, Header, TEXT_LEFT, baseline};
+pub(crate) use airc_conversation::{INSET, text_width};
 
 /// What the reader can do with the messages of a stream.
 #[derive(Clone, Copy, Debug, Default)]
@@ -273,37 +257,6 @@ pub(crate) struct Row {
 /// Height of the line above a saved message.
 const SAVED_HEIGHT: f32 = 22.0;
 
-/// Vertical offsets of the author line, relative to the top of the row's
-/// content. The avatar's top meets the author's cap height and its bottom
-/// meets the baseline of the first line of a plain body.
-#[derive(Clone, Copy)]
-struct Header {
-    at: f32,
-    avatar: f32,
-    size: f32,
-}
-
-impl Header {
-    fn measure(ui: &Ui, author: &Galley, at: &Galley, typography: &Typography) -> Self {
-        let mut probe = egui::text::LayoutJob::default();
-        probe.append("x", 0.0, typography.body(TEXT));
-        let probe = ui.painter().layout_job(probe);
-        let author_size = typography.author_size();
-        let author_baseline = baseline(author, author_size);
-        let avatar = (author_baseline - CAP_HEIGHT * author_size).round();
-        let body_baseline = typography.author_line() + baseline(&probe, typography.size);
-        // The avatar reaches a point past the top of the name and past
-        // the baseline of the text: its round corners make it look shorter
-        // than the two lines.
-        let size = (body_baseline - avatar).round() + 2.0 * AVATAR_OVERSHOOT;
-        Self {
-            at: author_baseline - baseline(at, typography.time_size()),
-            avatar: avatar - AVATAR_OVERSHOOT,
-            size,
-        }
-    }
-}
-
 /// A link of `text` laid out from the left of `rect`, below a message's
 /// text, with `hover` shown on hover.
 fn inline_link(ui: &mut Ui, rect: Rect, text: RichText, hover: Option<&str>) -> egui::Response {
@@ -320,15 +273,6 @@ fn inline_link(ui: &mut Ui, rect: Rect, text: RichText, hover: Option<&str>) -> 
         },
     )
     .inner
-}
-
-/// Offset of the first line's baseline from the top of the galley.
-fn baseline(galley: &Galley, size: f32) -> f32 {
-    galley
-        .rows
-        .first()
-        .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
-        .unwrap_or(0.8 * size)
 }
 
 fn header_layout(
@@ -361,9 +305,17 @@ fn header_layout(
         FontId::proportional(typography.time_size()),
         MUTED,
     );
-    let header = author
-        .as_ref()
-        .map(|author| Header::measure(ui, author, &at, typography));
+    let header = author.as_ref().map(|author| {
+        Header::measure(
+            ui,
+            author,
+            &at,
+            typography.author_size(),
+            typography.time_size(),
+            typography.author_line(),
+            typography.body(TEXT),
+        )
+    });
     (author, at, header)
 }
 
@@ -475,7 +427,7 @@ impl Row {
                 crate::participant::glance(ui, &message.author, self.name.as_deref());
                 ui.label(caption("Click for the profile"));
             });
-            ui.painter().galley(pos2(left, top), author.clone(), TEXT);
+
             let status = crate::people::status(ui.ctx(), &message.author);
             let badge = status.as_ref().map_or(0.0, |status| {
                 crate::people::inline_status(
@@ -485,11 +437,7 @@ impl Row {
                     status,
                 )
             });
-            ui.painter().galley(
-                pos2(left + author.size().x + badge + 8.0, top + metrics.at),
-                self.at.clone(),
-                MUTED,
-            );
+            metrics.paint(ui, pos2(left, top), author, &self.at, badge, [TEXT, MUTED]);
             let identity = ui.interact(
                 Rect::from_min_size(pos2(left, top), author.size()),
                 id.with("author"),

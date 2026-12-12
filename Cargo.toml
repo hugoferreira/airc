@@ -14,6 +14,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+airc-conversation = { path = "crates/conversation" }
 airc-web = { path = "crates/web" }
 airc-api = { path = "crates/api" }
 airc-crypto = { path = "crates/crypto" }

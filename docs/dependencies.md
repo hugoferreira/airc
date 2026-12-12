@@ -15,6 +15,9 @@ The browser protocol crate `airc-web` uses the existing `base64`, `zeroize`,
 | Library | Used in | For | Replaced |
 |---|---|---|---|
 | `tokio-tungstenite` 0.30, `futures-util` 0.3, `tungstenite` 0.30 (tests) | `airc-daemon`, `airc-cli` tests | WebSocket upgrades, bounded frames and loopback clients | New browser transport |
+| `eframe` and `egui` 0.38 | `airc-browser`, `airc-conversation` | WebGL rendering, shared message layout and editor commands | New browser client |
+| `wasm-bindgen`, `wasm-bindgen-futures` and `web-sys` | `airc-browser` | Browser events, canvas, origin and WebSocket | New browser client |
+| `playwright-core` | `web/smoke.cjs` only | Test the release bundle in Chromium | New browser rehearsal |
 | `egui` and `eframe` 0.38 (wgpu on macOS, Glow elsewhere; AccessKit; the system clipboard through `arboard`; links through `webbrowser`) | `airc-gui` | Layout, drawing, input, the clipboard, opening a clicked link in the browser, and the native window | New client |
 | `wgpu` 30 (Metal and WGSL only) | `airc-gui` on macOS | Present frames through Metal: three window buffers in place of five | OpenGL presentation on macOS, which kept 70 MB of window buffers |
 | `logicraft-ui` (git, `hugoferreira/logicraft` at `7a8e842`, `neutral-palette`; MIT AND GPL-2.0-or-later) | `airc-gui` | Property rows, text fields, and menus of forms, and the accent (`set_accent`) and one-line text layout that AiRC's own segmented choices (`widgets::segments`, taken from it) read | Radio buttons, a checkbox, and a hand-drawn tab row |

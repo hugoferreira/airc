@@ -4,8 +4,8 @@
 
 Proposed on 2026-12-12. The shared login codec, browser frames and [local administration](../daemon.md#browser-administration) are implemented.
 The loopback WebSocket listener and guest admission are implemented.
-The browser UI and HTTPS deployment are pending. Revised after security design review. The
-resource limits below are proposed defaults awaiting measurement.
+The [WASM client](../browser.md) runs against a local HTTPS proxy.
+Production deployment and sustained load measurements remain open.
 
 ## Context
 
@@ -268,6 +268,12 @@ administration continue when browser capacity is full.
   claim of a per-person limit.
 
 ## Verification
+
+A release WASM build ran in headless Chrome over loopback HTTPS and WSS.
+The [browser rehearsal](../web/smoke.cjs) checked a writer's attribution,
+guest admission and withdrawal, empty browser stores and absence of the
+private token from observed WebSocket frames and console messages.
+It used a disposable test certificate. The UI selects the main stream.
 
 Run `cargo test -p airc-cli --test cli -- browser_` for loopback WebSocket
 admission, a native peer observing helper authorship, filtered history and

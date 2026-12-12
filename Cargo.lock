@@ -235,6 +235,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "airc-browser"
+version = "0.3.0"
+dependencies = [
+ "airc-conversation",
+ "airc-crypto",
+ "airc-web",
+ "eframe",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "airc-cli"
 version = "0.3.0"
 dependencies = [
@@ -270,6 +284,13 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tungstenite",
+]
+
+[[package]]
+name = "airc-conversation"
+version = "0.3.0"
+dependencies = [
+ "egui",
 ]
 
 [[package]]
@@ -328,6 +349,7 @@ name = "airc-gui"
 version = "0.3.0"
 dependencies = [
  "airc-api",
+ "airc-conversation",
  "airc-crypto",
  "airc-daemon",
  "airc-net",
