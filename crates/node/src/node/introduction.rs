@@ -335,10 +335,12 @@ impl Node {
         previous: Option<&[u8]>,
         now_ms: u64,
     ) -> crate::Result<PreparedIntroduction<'_>> {
-        // A signed refusal can only close a pending exchange. A hold
-        // prevents creating requests and signing or replaying bindings.
-        if self.signing_hold().is_some() {
+        // A hold allows recording refusal or expiry, but cannot issue
+        // requests, replay bindings or sign receipts.
+        let held = self.signing_hold().is_some();
+        if held {
             match action {
+                Action::Resume if previous.is_some() => {}
                 Action::Answer(answer) | Action::Refuse(answer)
                     if answer.open(&self.registry)?.value.acceptance.is_none() => {}
                 _ => return Err(Error::SigningHeld),
@@ -421,17 +423,18 @@ impl Node {
                 exchange.answer(answer, now_ms, &local.secret, &self.registry)?;
             }
         }
-        let pending = if let Action::Refuse(answer) = action {
+        let receipt = if let Action::Refuse(answer) = action {
             self.require_current_signer(actor)?;
-            let receipt = exchange.refusal(answer, &self.registry)?;
-            if self.signing_hold().is_some() {
-                // A hold must never turn a late refusal into signed bindings.
-                Pending::Ready(Progress::Closed(
-                    exchange.closed().ok_or(Error::SigningHeld)?,
-                ))
-            } else {
-                Pending::Receipt(receipt)
-            }
+            Some(exchange.refusal(answer, &self.registry)?)
+        } else {
+            None
+        };
+        let pending = if held {
+            Pending::Ready(Progress::Closed(
+                exchange.closed().ok_or(Error::SigningHeld)?,
+            ))
+        } else if let Some(receipt) = receipt {
+            Pending::Receipt(receipt)
         } else {
             match (exchange.pending(now_ms, &self.registry)?, action) {
                 (

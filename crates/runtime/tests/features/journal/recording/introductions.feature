@@ -71,7 +71,7 @@ Feature: Durable coordination of a private introduction
     Given Charlie accepts at 5 ms
     When the journal places Alice on a signing hold
     And Bob accepts at 7 ms
-    Then the hold prevents a commitment
+    Then the hold prevents issuing bindings
     When Charlie declines at 8 ms
     Then the exchange remains withdrawn
 
@@ -100,3 +100,16 @@ Feature: Durable coordination of a private introduction
     When both participants lose their handles and reopen the journal
     Then Charlie can find only the request and Alice only the exchange
     And neither saved handle can recreate a missing row
+
+  Scenario: A signing hold cannot hide expiry across a clock reversal
+    Given Charlie accepts at 10 ms
+    When Bob accepts at 20 ms
+    Then both recipients verify the committed bindings
+    When the journal places Alice on a signing hold
+    And Alice resumes the introduction at 99 ms
+    Then the hold prevents issuing bindings
+    When Alice resumes the introduction at 100 ms
+    Then the exchange remains committed with delivery closed
+    When Alice releases the signing hold
+    And Alice checkpoints, compacts and restarts at 50 ms
+    Then the exchange remains committed with delivery closed

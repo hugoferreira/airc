@@ -1,0 +1,8 @@
+--- a/crates/node/src/node/introduction.rs
++++ b/crates/node/src/node/introduction.rs
+@@ -341,5 +341,4 @@
+         if held {
+             match action {
+-                Action::Resume if previous.is_some() => {}
+                 Action::Answer(answer) | Action::Refuse(answer)
+                     if answer.open(&self.registry)?.value.acceptance.is_none() => {}

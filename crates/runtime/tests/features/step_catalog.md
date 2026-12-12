@@ -108,7 +108,8 @@ with a link to the Rust binding for each runner.
 | Then | `the journal and WAL contain neither recipient key nor the first request nonce` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `Alice repeats the start with the original inputs` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `the journal places Alice on a signing hold` | [Runtime](../behaviour/journal/introduction.rs) |
-| Then | `the hold prevents a commitment` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Alice releases the signing hold` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `the hold prevents issuing bindings` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `Alice resumes the introduction at {int} ms` | [Runtime](../behaviour/journal/introduction.rs) |
 | When | `Charlie's withdrawal wins while Bob's approval is being saved` | [Runtime](../behaviour/journal/introduction.rs) |
 | Then | `a changed recipient or deadline cannot reuse the exchange key` | [Runtime](../behaviour/journal/introduction.rs) |

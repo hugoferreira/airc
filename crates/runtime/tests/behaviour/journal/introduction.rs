@@ -283,7 +283,15 @@ fn hold(w: &mut Disk) {
         .hold_signing(airc_node::HoldReason::OlderJournal, [], 6);
 }
 
-#[then("the hold prevents a commitment")]
+#[when("Alice releases the signing hold")]
+fn release(w: &mut Disk) {
+    let node = &mut w.trial.as_mut().unwrap().node;
+    assert!(node.signing_hold().is_some());
+    node.release_signing(None);
+    assert!(node.signing_hold().is_none());
+}
+
+#[then("the hold prevents issuing bindings")]
 fn held(w: &mut Disk) {
     assert_eq!(
         w.trial.as_ref().unwrap().result,
