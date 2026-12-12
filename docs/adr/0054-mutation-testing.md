@@ -10,7 +10,9 @@ runs patches kept in [Crypto](../../crates/crypto/tests/mutations),
 [State](../../crates/state/tests/mutations) and [Store](../../crates/store/tests/mutations).
 The [measured runs](#verification) cover generated mutants in Store and
 Protocol. The [workflow](../../.github/workflows/mutations.yml) implements
-the [trigger policy](#when-to-run). Hosted execution remains unverified.
+the [trigger policy](#when-to-run). The first [push to master](https://github.com/hugoferreira/airc/actions/runs/48970328582)
+passed all five package checks. The scheduled generator and pull request
+trigger still need hosted verification.
 
 ## Context
 
@@ -200,6 +202,8 @@ scenario exercised a transferred seat. With the seat unchanged the
 refused the retired key and failed under that patch. The patched archive
 boundary, archive backup and socket wait also failed their selected
 scenarios. A generated `Registry::register` mutant was caught.
-The local generator listed
-95 Store mutants and 367 across the five Protocol files. These are
+The subsequent journal 35 run caught all 19 Store patches. Removing
+the comparison against the previously read private value failed the
+[withdrawal scenario](../../crates/store/tests/features/journal/private-state.feature).
+The earlier local generator listed 95 Store mutants and 367 across the five Protocol files. These are
 inventory counts. The measured outcomes above are from the earlier runs.

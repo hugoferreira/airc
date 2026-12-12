@@ -22,7 +22,7 @@ pub use backup::copy;
 
 /// Version of the database layout and of the records in it, kept in
 /// SQLite's `user_version`.
-pub const VERSION: u32 = 34;
+pub const VERSION: u32 = 35;
 
 const PRIVATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS private_state (
     key BLOB PRIMARY KEY,
@@ -333,6 +333,10 @@ fn step(
         // 34 checkpoints can retain tombstone routing without retired rows.
         // Version 33 remains readable and its next checkpoint writes version 16.
         33 => Ok(()),
+        // 35 admits sealed introduction state in private_state. An absent
+        // value means no exchanges. Version 34 checkpoint and tail bytes
+        // retain their meaning, as do the existing private rows.
+        34 => Ok(()),
         _ => Err("this build holds no upgrade from that version".to_owned()),
     }
 }
@@ -453,7 +457,8 @@ impl Log {
     /// an interrupted upgrade is reused; a conflicting copy stops the
     /// upgrade and leaves the database and the copy unchanged. A matching
     /// copy is a regular file, readable by the user only, that is not the
-    /// database itself and has its version, checkpoint, rows, and records.
+    /// database itself and has its version, checkpoint, rows, records and,
+    /// from version 32 onward, all its private state.
     /// The copy is never removed here.
     pub fn open_upgrading(path: &Path, upgrade: Upgrade<'_>) -> Result<(Self, Contents), Error> {
         let sqlite = sqlite_at(path);
@@ -595,6 +600,29 @@ impl Log {
     /// Reads one opaque local value, which remains separate from replica checkpoints.
     pub fn private(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         private_value(&self.connection, key).map_err(sqlite_at(&self.path))
+    }
+
+    /// Atomically replaces a local value if it still matches the caller’s
+    /// previous read. An absent expectation inserts only when the key is
+    /// missing. A stale writer receives false and changes nothing.
+    pub fn compare_exchange_private(
+        &mut self,
+        key: &[u8],
+        expected: Option<&[u8]>,
+        value: &[u8],
+    ) -> Result<bool, Error> {
+        let changed = match expected {
+            Some(old) => self.connection.execute(
+                "UPDATE private_state SET value = ?2 WHERE key = ?1 AND value = ?3",
+                [key, value, old],
+            ),
+            None => self.connection.execute(
+                "INSERT INTO private_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+                [key, value],
+            ),
+        }
+        .map_err(sqlite_at(&self.path))?;
+        Ok(changed == 1)
     }
 
     /// Replaces the checkpoint value, applies `changes` to its rows in

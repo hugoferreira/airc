@@ -162,6 +162,19 @@ fn directory(s: &mut Journal, name: String) {
     std::fs::create_dir(s.at(&name)).unwrap();
 }
 
+#[given(regex = r#"^the database at "([^"]+)" has private state "([^"]+)"$"#)]
+fn stage_private(s: &mut Journal, name: String, value: String) {
+    let path = s.at(&name);
+    let db = Connection::open(&path).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO private_state (key, value) VALUES (?1, ?2)",
+        [b"private".as_slice(), value.as_bytes()],
+    )
+    .unwrap();
+    drop(db);
+    s.stage(&path);
+}
+
 #[given(
     regex = r#"^a (matching copy of|hard link to|copy with another version of|publicly readable copy of|symbolic link to a matching copy of) "([^"]+)" is at "([^"]+)"$"#
 )]

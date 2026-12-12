@@ -1,19 +1,28 @@
 //! Detached signatures only. No fixture sends a control message.
 use super::{Protocol, support::key};
 use airc_crypto::{
-    Registry, SeededEntropy, SuiteId,
+    KemPublicKey, KemSecretKey, Registry, SeededEntropy, SuiteId,
     suites::{Classic, Hybrid, PostQuantum},
 };
 use airc_proto::{
-    Error, Signed,
-    introduction::{Binding, Choice, Decision, Leg, Link, Offer, Request, bindings},
+    Error, Signed, TransportBinding, TransportKind,
+    introduction::{
+        Binding, Choice, Contact, Decision, Disclosure, Leg, Link, Relay, Request, bindings,
+    },
 };
 use cucumber::{given, then, when};
 
-#[derive(Debug)]
 struct Pair {
     request: Signed<Request>,
     decision: Signed<Decision>,
+    secret: KemSecretKey,
+    disclosure: Disclosure,
+}
+
+impl std::fmt::Debug for Pair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pair").finish_non_exhaustive()
+    }
 }
 impl Pair {
     fn leg(&self) -> Leg<'_> {
@@ -33,7 +42,7 @@ pub(super) struct Case {
 }
 const LINK_SALT: [u8; 32] = [0x75; 32];
 
-fn contact(suite: SuiteId, recipient: &str, choice: Choice) -> ([u8; 32], Vec<u8>) {
+fn contact(suite: SuiteId, recipient: &str, choice: Choice, exchange: KemPublicKey) -> Disclosure {
     let (salt, identity) = match choice {
         Choice::Private => ([0xa7; 32], "Cedar"),
         Choice::Primary => ([0x61; 32], recipient),
@@ -45,10 +54,21 @@ fn contact(suite: SuiteId, recipient: &str, choice: Choice) -> ([u8; 32], Vec<u8
             format!("contact-{identity}").as_bytes(),
         ))
         .unwrap();
-    (
+    let (secret, signer) = key(suite, identity);
+    let contact = Contact {
+        route: TransportBinding {
+            identity: signer,
+            transport: TransportKind::InMemory,
+            node_id: format!("endpoint-{identity}").into_bytes(),
+            not_after_ms: 100,
+        },
+        kem_key: encryption,
+        exchange,
+    };
+    Disclosure {
         salt,
-        airc_proto::encode(&(key(suite, identity).1, encryption)).unwrap(),
-    )
+        contact: Signed::seal(&contact, &secret, &Registry::default()).unwrap(),
+    }
 }
 
 fn pair(
@@ -83,13 +103,15 @@ fn pair(
         &registry,
     )
     .unwrap();
-    let (_, exchange) = registry
+    let (exchange_secret, exchange) = registry
         .get(suite)
         .unwrap()
-        .kem_keygen(&mut SeededEntropy::new(&[n]))
+        .kem_keygen(&mut SeededEntropy::new(
+            format!("exchange-{recipient}-{n}").as_bytes(),
+        ))
         .unwrap();
-    let (salt, contact) = contact(suite, recipient, choice);
-    let offer = Offer::new(exchange, &salt, &contact, &registry).unwrap();
+    let disclosure = contact(suite, recipient, choice, exchange);
+    let offer = disclosure.offer(&registry).unwrap();
     let decision = Signed::seal(
         &Decision {
             recipient: public,
@@ -101,7 +123,12 @@ fn pair(
         &registry,
     )
     .unwrap();
-    Pair { request, decision }
+    Pair {
+        request,
+        decision,
+        disclosure,
+        secret: exchange_secret,
+    }
 }
 fn case(w: &mut Protocol) -> &mut Case {
     w.introduction.as_deref_mut().unwrap()
@@ -232,11 +259,12 @@ fn verify(w: &mut Protocol) {
     let signed = bindings
         .each_ref()
         .map(|b| Signed::seal(b, &key(c.suite, "Alice").0, &registry).unwrap());
-    for (i, leg, peer, choice) in [
-        (0, c.first.leg(), "Bob", Choice::Primary),
-        (1, c.second.leg(), "Charlie", Choice::Private),
+    for (i, leg, peer, other) in [
+        (0, c.first.leg(), "Bob", &c.second),
+        (1, c.second.leg(), "Charlie", &c.first),
     ] {
-        let (salt, contact) = contact(c.suite, peer, choice);
+        let salt = other.disclosure.salt;
+        let contact = airc_proto::encode(&other.disclosure.contact).unwrap();
         let offer = leg.verify_binding(&signed[i], 99, &registry).unwrap();
         offer.check_contact(&salt, &contact, &registry).unwrap();
         assert!(offer.check_contact(&salt, b"different", &registry).is_err());
@@ -295,4 +323,108 @@ fn wrong_salt(w: &mut Protocol) {
             .is_err()
     );
     assert!(bindings(c.first.leg(), c.second.leg(), &[0x64; 32], 99, &registry).is_err());
+}
+
+#[then("only the opposite recipient opens each relayed contact")]
+fn relay(w: &mut Protocol) {
+    let c = case(w);
+    let registry = Registry::default();
+    let bindings = c.result.as_ref().unwrap().as_ref().unwrap();
+    let signed = bindings
+        .each_ref()
+        .map(|b| Signed::seal(b, &key(c.suite, "Alice").0, &registry).unwrap());
+    let (alice, _) = registry
+        .get(c.suite)
+        .unwrap()
+        .kem_keygen(&mut SeededEntropy::new(b"Alice"))
+        .unwrap();
+    let mut entropy = SeededEntropy::new(b"relay seals");
+    for (i, from, to, alias) in [
+        (0, &c.first, &c.second, "Cedar"),
+        (1, &c.second, &c.first, "Bob"),
+    ] {
+        let sending = &signed[i];
+        let receiving = &signed[1 - i];
+        let relay = from
+            .leg()
+            .seal_contact(sending, &from.disclosure, c.now, &registry, &mut entropy)
+            .unwrap();
+        let mut wire = relay.to_bytes().unwrap();
+        let expected = from.disclosure.contact.open(&registry).unwrap().value;
+        for identity in ["Cedar", "Charlie", "Bob"] {
+            let public = key(c.suite, identity).1;
+            assert!(
+                !wire
+                    .windows(public.bytes.len())
+                    .any(|s| s == &public.bytes[..])
+            );
+        }
+        assert!(!wire.windows(32).any(|s| s == from.disclosure.salt));
+        let relay = Relay::from_bytes(&wire).unwrap();
+        assert_eq!(relay.to_bytes().unwrap(), wire);
+        wire[0] = 2;
+        assert!(matches!(
+            Relay::from_bytes(&wire),
+            Err(Error::Invalid("unsupported introduction relay version"))
+        ));
+        wire[0] = 1;
+        let oversize = vec![0; airc_proto::limits::MAX_INTRODUCTION_BYTES + 1];
+        assert!(matches!(
+            Relay::from_bytes(&oversize),
+            Err(Error::TooLarge {
+                what: "introduction relay",
+                ..
+            })
+        ));
+        let open = |packet: &Relay, secret: &KemSecretKey, now| {
+            to.leg()
+                .open_contact(receiving, packet, secret, now, &registry)
+        };
+        let opened = open(&relay, &to.secret, 99).unwrap();
+        assert_eq!(opened, expected);
+        assert_eq!(opened.route.identity, key(c.suite, alias).1);
+        assert_eq!(opened.route.node_id, format!("endpoint-{alias}").as_bytes());
+        assert!(open(&relay, &alice, 99).is_err());
+        assert!(open(&relay, &from.secret, 99).is_err());
+        assert!(open(&relay, &to.secret, 100).is_err());
+        *wire.last_mut().unwrap() ^= 1;
+        assert!(open(&Relay::from_bytes(&wire).unwrap(), &to.secret, 99).is_err());
+        assert!(
+            from.leg()
+                .seal_contact(sending, &to.disclosure, c.now, &registry, &mut entropy)
+                .is_err()
+        );
+    }
+}
+
+#[then("a signed choice inconsistent with the committed identity prevents disclosure")]
+fn inconsistent_choice(w: &mut Protocol) {
+    let c = case(w);
+    let registry = Registry::default();
+    // Both signatures and commitments are valid. Each recipient has
+    // signed the opposite choice for the same exact contact.
+    let change = |pair: &mut Pair, who: &str, choice: Choice| {
+        let mut value = pair.decision.open(&registry).unwrap().value;
+        value.acceptance.as_mut().unwrap().0 = choice;
+        pair.decision = Signed::seal(&value, &key(c.suite, who).0, &registry).unwrap();
+    };
+    change(&mut c.first, "Charlie", Choice::Primary);
+    let first_id = c.first.decision.open(&registry).unwrap().id;
+    c.second = pair(c.suite, "Bob", 2, Some(first_id), Choice::Primary);
+    change(&mut c.second, "Bob", Choice::Private);
+    let pair = bindings(c.first.leg(), c.second.leg(), &LINK_SALT, c.now, &registry).unwrap();
+    for (leg, binding) in [&c.first, &c.second].into_iter().zip(pair) {
+        let signed = Signed::seal(&binding, &key(c.suite, "Alice").0, &registry).unwrap();
+        let result = leg.leg().seal_contact(
+            &signed,
+            &leg.disclosure,
+            c.now,
+            &registry,
+            &mut SeededEntropy::new(b"opposite"),
+        );
+        assert!(matches!(
+            result,
+            Err(Error::Invalid("contact differs from identity choice"))
+        ));
+    }
 }

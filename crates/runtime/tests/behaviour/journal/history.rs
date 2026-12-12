@@ -100,7 +100,7 @@ fn earlier(w: &mut Disk, version: u32, layout: u8) {
     let inline = (layout <= 4).then(|| node.checkpoint_version_3().unwrap());
     let expected = if let Some(bytes) = &inline {
         Checkpoint::upgrade(bytes).unwrap()
-    } else if version == airc_store::VERSION {
+    } else if layout == 16 {
         node.checkpoint().unwrap()
     } else {
         node.checkpoint_at_version(layout).unwrap()

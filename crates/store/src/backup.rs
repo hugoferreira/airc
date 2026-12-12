@@ -83,6 +83,16 @@ fn verifiable_copy(source: &Connection, path: &Path, version: u32) -> rusqlite::
             return Ok(false);
         }
     }
+    // Since version 32, local updates can commit without changing the tail.
+    if version >= 32
+        && !same_rows(
+            source,
+            &backup,
+            "SELECT key, value FROM private_state ORDER BY key",
+        )?
+    {
+        return Ok(false);
+    }
     // Version 17 keeps entries inside the checkpoint value.
     Ok(version == 17 || same_rows(source, &backup, "SELECT key, value FROM rows ORDER BY key")?)
 }

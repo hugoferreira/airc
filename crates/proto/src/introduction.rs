@@ -1,10 +1,14 @@
 //! Detached evidence for one private introduction (ADR 0078).
 //!
-//! These objects have no DM, sync or journal encoding. A successful check
+//! The coordinator stores signed requests and decisions in an encrypted
+//! journal row. No DM or sync frame carries them. A successful check
 //! authenticates evidence only. It cannot establish that a request is still
 //! pending, that an agent has owner permission or that a commit is durable.
 //! The coordinator must check those facts before signing either binding.
-//! Only a binding may be sent to the other side of an exchange.
+//! Only a binding and its sealed contact may cross to the other leg.
+
+mod contact;
+pub use contact::{Contact, Disclosure, Relay};
 
 use airc_crypto::{Digest, KemPublicKey, PublicKey, Registry};
 use serde::{Deserialize, Serialize};
@@ -235,6 +239,7 @@ struct Accepted {
     request: Request,
     id: Digest,
     offer: Offer,
+    choice: Choice,
 }
 
 impl Leg<'_> {
@@ -249,7 +254,7 @@ impl Leg<'_> {
         {
             return Err(Error::Invalid("decision does not answer this introduction"));
         }
-        let (_, offer) = decision
+        let (choice, offer) = decision
             .value
             .acceptance
             .ok_or(Error::Invalid("introduction declined"))?;
@@ -259,6 +264,7 @@ impl Leg<'_> {
         Ok(Accepted {
             request: request.value,
             id: decision.id,
+            choice,
             offer,
         })
     }
@@ -304,17 +310,28 @@ impl Leg<'_> {
         now_ms: u64,
         registry: &Registry,
     ) -> Result<Offer> {
+        self.verified_pair(binding, now_ms, registry)
+            .map(|(_, peer)| peer)
+    }
+
+    fn verified_pair(
+        &self,
+        binding: &Signed<Binding>,
+        now_ms: u64,
+        registry: &Registry,
+    ) -> Result<(Accepted, Offer)> {
         let own = self.accepted(now_ms, registry)?;
         let binding = binding.open(registry)?.value;
         if binding.introducer != own.request.introducer
             || binding.decision != own.id
+            || binding.peer.exchange.suite != own.offer.exchange.suite
             || binding.peer.exchange == own.offer.exchange
         {
             return Err(Error::Invalid(
                 "introduction binding does not match this leg",
             ));
         }
-        Ok(binding.peer)
+        Ok((own, binding.peer))
     }
 }
 
@@ -344,6 +361,7 @@ pub fn bindings(
         || a.request.recipient == b.request.recipient
         || a.request.expires_ms != b.request.expires_ms
         || a.request.nonce == b.request.nonce
+        || a.offer.exchange.suite != b.offer.exchange.suite
         || a.offer.exchange == b.offer.exchange
     {
         return Err(Error::Invalid("unrelated introduction decisions"));

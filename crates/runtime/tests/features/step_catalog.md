@@ -34,10 +34,10 @@ with a link to the Rust binding for each runner.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `^the journal is (missing\|current\|version 18)$` | [Runtime](../behaviour/journal.rs) |
+| Given | `^the journal is (missing\|current\|version (?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
 | When | `I rehearse the journal upgrade` | [Runtime](../behaviour/journal.rs) |
-| Then | `^rehearsal finds (no journal\|the current version\|version 18)$` | [Runtime](../behaviour/journal.rs) |
-| Then | `^rehearsal predicts (no backup\|journal.db.v18)$` | [Runtime](../behaviour/journal.rs) |
+| Then | `^rehearsal finds (no journal\|the current version\|version (?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
+| Then | `^rehearsal predicts (no backup\|journal.db.v(?:18\|34))$` | [Runtime](../behaviour/journal.rs) |
 | Then | `the journal is unchanged with no upgrade copy or scratch directory` | [Runtime](../behaviour/journal.rs) |
 | Given | `^a rehearsal directory with (a held lock\|an unlocked file\|no lock file)$` | [Runtime](../behaviour/journal.rs) |
 | When | `I clean up stale rehearsals` | [Runtime](../behaviour/journal.rs) |
@@ -90,3 +90,26 @@ with a link to the Rust binding for each runner.
 | When | `I replace the clear notices twice` | [Runtime](../behaviour/journal/removal.rs) |
 | Then | `the sealed checkpoint restores the original notice` | [Runtime](../behaviour/journal/removal.rs) |
 | Then | `the old backup alone contains the clear reason after copying` | [Runtime](../behaviour/journal/removal.rs) |
+
+## Coordinate an introduction
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `Alice starts an introduction for Charlie then Bob expiring at 100 ms` | [Runtime](../behaviour/journal/introduction.rs) |
+| Given | `^(Charlie\|Bob) (accepts\|declines\|accepts without trust) at (\d+) ms$` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `^(Charlie\|Bob) (accepts\|declines\|accepts without trust) at (\d+) ms$` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Alice checkpoints, compacts and restarts at {int} ms` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `^only (Charlie\|Bob) has a pending request$` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `both recipients verify the committed bindings` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `^the exchange remains (declined\|withdrawn\|expired\|committed with delivery closed)$` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `the coordinator requires explicit trust` | [Runtime](../behaviour/journal/introduction.rs) |
+| Given | `the journal refuses the next introduction update` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `the failed write yields no bindings` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `the journal and WAL contain neither recipient key nor the first request nonce` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Alice repeats the start with the original inputs` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `the journal places Alice on a signing hold` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `the hold prevents a commitment` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Alice resumes the introduction at {int} ms` | [Runtime](../behaviour/journal/introduction.rs) |
+| When | `Charlie's withdrawal wins while Bob's approval is being saved` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `a changed recipient or deadline cannot reuse the exchange key` | [Runtime](../behaviour/journal/introduction.rs) |
+| Then | `another exchange cannot resume a copied row` | [Runtime](../behaviour/journal/introduction.rs) |

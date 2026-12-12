@@ -36,6 +36,7 @@ mod history_archive;
 mod history_keys;
 mod identities;
 mod ingest;
+pub mod introduction;
 mod leases;
 mod lifecycle;
 mod lifecycle_exchange;

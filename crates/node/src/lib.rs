@@ -30,6 +30,7 @@ pub use error::Error;
 pub use node::activity_feed::{
     ActivityEntry, ActivityKind, ActivityOrder, ActivityPreview, ActivityReaction,
 };
+pub use node::introduction;
 pub use node::{
     Activity, Attachment, AttachmentUpload, Ballot, ChannelTerms, Checkpoint, ContractPrecondition,
     CutoverEvidence, ForwardMessage, HistoryExport, HistoryImport, Item, JournalClosures,

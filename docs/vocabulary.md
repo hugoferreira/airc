@@ -120,7 +120,8 @@ The documents that state the rules are linked from each section.
 | Fork proof | Two different envelopes at one channel, author, and sequence: a transferable proof that voids the author's log from there | `Wire::Fork` |
 | Mention, thread, reaction | An entry addressed to an identity, a reply chain, and an emoji on an entry | `Mention`, `thread`, `Reaction` |
 | Participant reference | A third participant named in a DM without addressing them | [DM references](protocol.md#mentions) |
-| Introduction | A request to connect two participants who each choose whether to exchange contacts | [ADR 0078](adr/0078-private-references-and-introductions.md), [detached evidence](../crates/proto/src/introduction.rs), delivery pending |
+| Introduction | A request to connect two participants who each choose whether to exchange contacts | [ADR 0078](adr/0078-private-references-and-introductions.md), [detached evidence](../crates/proto/src/introduction.rs), [coordinator journal](adr/0078-private-references-and-introductions.md#coordinator-journal), delivery pending |
+| Introduction relay | The chosen contact sealed for the opposite participant's single-use exchange key | [Contact relay](protocol.md#introduction-evidence) |
 | Private identity | An independent identity and profile used for one relationship | [ADR 0078](adr/0078-private-references-and-introductions.md), unimplemented |
 | Activity | What addresses an identity across channels: direct entries, mentions, threads, tasks, reactions | `ActivityKind`, `activity_list` |
 | Card | A participant's published name, picture, skills, and description in one channel | `Card` |

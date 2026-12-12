@@ -113,7 +113,7 @@ After release the recorded evidence is truncation by a background retry.
 
 [History](../../crates/runtime/tests/features/journal/upgrade/history.feature)
 uses synthetic checkpoint layouts and a later message for journal versions
-17–34. Version 17 uses an inline checkpoint without a row table. Versions
+17–35. Version 17 uses an inline checkpoint without a row table. Versions
 before 32 omit private state. The earlier rows exercise reading older
 checkpoint formats with a tail encoded by this build. They are not files
 captured from historical binaries. The version 20 case checks owner

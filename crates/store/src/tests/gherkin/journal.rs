@@ -44,6 +44,26 @@ fn append(s: &mut Journal, list: String) {
     s.log().append(records.iter().map(Vec::as_slice)).unwrap();
 }
 
+#[when(
+    regex = r#"^the caller writes "([^"]+)" expecting (?:no private state|private state "([^"]+)")$"#
+)]
+fn replace_private(s: &mut Journal, value: String, prior: String) {
+    let old = (!prior.is_empty()).then_some(prior.as_bytes());
+    let changed = s
+        .log()
+        .compare_exchange_private(b"private", old, value.as_bytes())
+        .unwrap();
+    s.outcome = Some(Outcome::Replaced(changed));
+}
+
+#[then(regex = r"^the conditional write (succeeds|is stale)$")]
+fn replaced(s: &mut Journal, outcome: String) {
+    let Some(Outcome::Replaced(changed)) = s.outcome else {
+        panic!("no conditional write");
+    };
+    assert_eq!(changed, outcome == "succeeds");
+}
+
 #[given(regex = r#"^the private state holds "([^"]+)"$"#)]
 fn private_state(s: &mut Journal, value: String) {
     s.log()

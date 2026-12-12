@@ -7,8 +7,10 @@ Feature: Trust in one private introduction
       Given Charlie and Bob explicitly trust Alice for one <suite> introduction
       When Alice verifies the two signed decisions
       Then each recipient verifies only their own binding and the opposite contact
+      And only the opposite recipient opens each relayed contact
       And a different introducer cannot replace the binding
       And Alice cannot open the intended second request with a different salt
+      And a signed choice inconsistent with the committed identity prevents disclosure
 
       Examples:
         | suite        |

@@ -1,6 +1,8 @@
 //! Exercise the driver on an actual database, including restart and rehearsal.
 #[path = "journal/history.rs"]
 mod history;
+#[path = "journal/introduction.rs"]
+mod introduction;
 #[path = "journal/removal.rs"]
 mod removal;
 
@@ -27,6 +29,7 @@ struct Disk {
     records: Vec<Stored>,
     failure: Option<Error>,
     history: Option<Box<history::History>>,
+    trial: Option<Box<introduction::Trial>>,
     removal: Option<Box<removal::Message>>,
     notice: Option<airc_node::PendingNotice>,
     _temp: tempfile::TempDir,
@@ -55,6 +58,7 @@ impl Disk {
             records: vec![],
             failure: None,
             history: None,
+            trial: None,
             removal: None,
             notice: None,
         }
@@ -84,14 +88,14 @@ impl Disk {
     }
 }
 
-#[given(regex = r"^the journal is (missing|current|version 18)$")]
+#[given(regex = r"^the journal is (missing|current|version (?:18|34))$")]
 fn existing(w: &mut Disk, kind: String) {
     if kind == "missing" {
         return;
     }
     drop(Journal::open(&w.paths).unwrap());
-    if kind == "version 18" {
-        w.set_version(18);
+    if let Some(version) = kind.strip_prefix("version ") {
+        w.set_version(version.parse().unwrap());
     }
     w.source = w.existing();
 }
@@ -101,18 +105,19 @@ fn rehearse(w: &mut Disk) {
     w.report = Some(Journal::rehearse(&w.paths).unwrap());
 }
 
-#[then(regex = r"^rehearsal finds (no journal|the current version|version 18)$")]
+#[then(regex = r"^rehearsal finds (no journal|the current version|version (?:18|34))$")]
 fn found(w: &mut Disk, what: String) {
     let found = match what.as_str() {
         "no journal" => None,
         "the current version" => Some(airc_store::VERSION),
         "version 18" => Some(18),
+        "version 34" => Some(34),
         _ => unreachable!(),
     };
     assert_eq!(w.report.as_ref().unwrap().found, found);
     assert_eq!(w.report.as_ref().unwrap().reads, airc_store::VERSION);
 }
-#[then(regex = r"^rehearsal predicts (no backup|journal.db.v18)$")]
+#[then(regex = r"^rehearsal predicts (no backup|journal.db.v(?:18|34))$")]
 fn predicted(w: &mut Disk, name: String) {
     let backup = (name != "no backup").then_some(name);
     assert_eq!(w.report.as_ref().unwrap().backup, backup);

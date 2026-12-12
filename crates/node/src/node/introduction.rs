@@ -1,0 +1,379 @@
+//! Alice's local coordinator for a single introduction. Only a successful
+//! journal update may yield a request or a signed binding. This module does
+//! not select a route, author a participant decision or release a contact.
+
+use airc_crypto::{KeyFingerprint, PublicKey, Registry, SecretKey};
+use airc_proto::introduction::{Binding, Decision, Leg, Link, Request, bindings};
+use airc_proto::{Error::Invalid, IdemKey, Signed, decode_strict, encode};
+use serde::{Deserialize, Serialize};
+
+use super::{Error, Node};
+
+const SEAL: &str = "airc introduction coordinator v1";
+const INDEX: &str = "airc introduction coordinator row v1";
+
+/// Local handle. The driver retains this retry key across both legs and
+/// never transmits it, even to the recipients.
+pub struct Introduction {
+    /// Identity that initiated the exchange.
+    pub introducer: PublicKey,
+    /// Fresh local retry key for this exchange.
+    pub exchange: IdemKey,
+}
+
+impl Introduction {
+    /// Opaque journal row selector, also authenticated as associated data.
+    pub fn journal_key(&self) -> [u8; 48] {
+        KeyFingerprint::of(
+            INDEX,
+            &[
+                &self.introducer.suite.0.to_be_bytes(),
+                &self.introducer.bytes,
+                &self.exchange.0,
+            ],
+        )
+        .to_bytes()
+    }
+}
+
+/// A retry of a start must supply the original pair, order and expiry.
+pub enum Action<'a> {
+    /// Ask the first participant before contacting the second.
+    Start {
+        /// Only this participant sees the first request.
+        first: &'a PublicKey,
+        /// The intended recipient of the second request.
+        second: &'a PublicKey,
+        /// Exclusive expiry time for both requests.
+        expires_ms: u64,
+    },
+    /// An authenticated decision. A signed decline after acceptance is
+    /// a withdrawal, effective only before commitment.
+    Answer(&'a Signed<Decision>),
+    /// Retrieve the pending request or the previously committed result.
+    Resume,
+}
+
+/// Coordinator outcome. Keep the two bindings separate on delivery.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// A request for the first participant alone.
+    First(Signed<Request>),
+    /// The first participant consented. This request is for the second.
+    Second(Signed<Request>),
+    /// Only after durable commitment, one binding for each participant
+    /// in request order. A retry produces the same signed statements.
+    Committed(Box<[Signed<Binding>; 2]>),
+    /// No contact or binding may be sent.
+    Closed(Closure),
+}
+
+/// Why an exchange can no longer produce a request or binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Closure {
+    /// A recipient declined before accepting.
+    Declined,
+    /// A participant retracted consent before the second approval committed.
+    Withdrawn,
+    /// The delivery deadline passed before both participants agreed.
+    Expired,
+    /// Both approvals committed, but the deadline for delivery has passed.
+    DeliveryExpired,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Exchange {
+    first: Signed<Request>,
+    intended: PublicKey,
+    nonce: [u8; 32],
+    salt: [u8; 32],
+    phase: Phase,
+    delivery_expired: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Phase {
+    First,
+    Second {
+        approval: Signed<Decision>,
+        request: Signed<Request>,
+        // Written together with the first approval and both requests.
+        commitment: Option<Signed<Decision>>,
+    },
+    Closed(Closure),
+}
+
+enum Pending {
+    Ready(Progress),
+    Bind(Box<[Binding; 2]>),
+}
+
+/// A proposed transition with no externally available message. The driver
+/// must compare the previous ciphertext and commit the new one atomically.
+pub struct PreparedIntroduction<'a> {
+    sealed: Option<Vec<u8>>,
+    pending: Pending,
+    secret: &'a SecretKey,
+    registry: &'a Registry,
+}
+
+impl PreparedIntroduction<'_> {
+    /// Returns the result only after the driver's conditional write succeeds.
+    /// With no changed bytes the driver must still confirm the previous
+    /// value remains current. A competing write requires reloading.
+    pub fn commit<E>(
+        self,
+        write: impl FnOnce(Option<&[u8]>) -> Result<bool, E>,
+    ) -> Result<crate::Result<Progress>, E> {
+        if !write(self.sealed.as_deref())? {
+            return Ok(Err(Invalid("stale introduction state").into()));
+        }
+        Ok(self.finish())
+    }
+
+    fn finish(self) -> crate::Result<Progress> {
+        match self.pending {
+            Pending::Ready(progress) => Ok(progress),
+            Pending::Bind(pair) => Ok(Progress::Committed(Box::new([
+                Signed::seal(&pair[0], self.secret, self.registry)?,
+                Signed::seal(&pair[1], self.secret, self.registry)?,
+            ]))),
+        }
+    }
+}
+
+impl Node {
+    /// Prepare a conditional journal update. The stored value must come
+    /// from this handle's journal row. Refuse a missing row on resume,
+    /// corrupt ciphertext, a signing hold or a retired participant.
+    pub fn prepare_introduction(
+        &mut self,
+        handle: &Introduction,
+        action: Action<'_>,
+        previous: Option<&[u8]>,
+        now_ms: u64,
+    ) -> crate::Result<PreparedIntroduction<'_>> {
+        // A signed refusal can only close a pending exchange. A hold
+        // prevents creating requests and signing or replaying bindings.
+        if self.signing_hold().is_some() {
+            match action {
+                Action::Answer(answer)
+                    if answer.open(&self.registry)?.value.acceptance.is_none() => {}
+                _ => return Err(Error::SigningHeld),
+            }
+        }
+        let actor = &handle.introducer;
+        let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
+        self.verify_current_delegation(&local.chain, actor, None, now_ms)?;
+        if !local.chain.is_empty() {
+            return Err(Invalid("introduction requires a primary introducer").into());
+        }
+        let suite = self.registry.get(actor.suite)?;
+        let key = suite.derive_key(SEAL, local.secret.expose(), suite.aead_key_len());
+        let aad = handle.journal_key();
+        let mut original = None;
+        let mut exchange = if let Some(bytes) = previous {
+            let (version, nonce, ciphertext): (u8, Vec<u8>, Vec<u8>) = decode_strict(bytes)?;
+            if version != 1 || nonce.len() != suite.aead_nonce_len() {
+                return Err(Invalid("invalid introduction journal record").into());
+            }
+            let plain = suite.open(&key, &nonce, &aad, &ciphertext)?;
+            let decoded = decode_strict(&plain)?;
+            original = Some(plain);
+            decoded
+        } else {
+            let Action::Start {
+                first,
+                second,
+                expires_ms,
+            } = action
+            else {
+                return Err(Invalid("unknown introduction").into());
+            };
+            if first == second || expires_ms <= now_ms {
+                return Err(Invalid("invalid introduction pair or deadline").into());
+            }
+            let mut first_nonce = [0; 32];
+            let mut nonce = [0; 32];
+            let mut salt = [0; 32];
+            self.entropy.fill(&mut first_nonce)?;
+            self.entropy.fill(&mut nonce)?;
+            self.entropy.fill(&mut salt)?;
+            if first_nonce == nonce {
+                return Err(Invalid("duplicate introduction nonce").into());
+            }
+            let request = Request {
+                introducer: actor.clone(),
+                recipient: first.clone(),
+                nonce: first_nonce,
+                expires_ms,
+                link: Link::first(second, &nonce, &salt, actor, &self.registry)?,
+            };
+            Exchange {
+                first: Signed::seal(&request, &local.secret, &self.registry)?,
+                intended: second.clone(),
+                nonce,
+                salt,
+                phase: Phase::First,
+                delivery_expired: false,
+            }
+        };
+        let first = exchange.first.open(&self.registry)?;
+        if first.value.introducer != *actor {
+            return Err(Invalid("wrong introduction coordinator").into());
+        }
+        self.require_current_signer(&first.value.recipient)?;
+        self.require_current_signer(&exchange.intended)?;
+        if let Action::Start {
+            first: a,
+            second: b,
+            expires_ms,
+        } = action
+            && (a != &first.value.recipient
+                || b != &exchange.intended
+                || expires_ms != first.value.expires_ms)
+        {
+            return Err(Invalid("introduction retry changes the request").into());
+        }
+        if !exchange.delivery_expired && !matches!(exchange.phase, Phase::Closed(_)) {
+            if now_ms >= first.value.expires_ms {
+                if matches!(
+                    exchange.phase,
+                    Phase::Second {
+                        commitment: Some(_),
+                        ..
+                    }
+                ) {
+                    exchange.delivery_expired = true;
+                } else {
+                    exchange.phase = Phase::Closed(Closure::Expired);
+                }
+            } else if let Action::Answer(answer) = action {
+                exchange.answer(answer, now_ms, &local.secret, &self.registry)?;
+            }
+        }
+        let pending = exchange.pending(now_ms, &self.registry)?;
+        let updated = encode(&exchange)?;
+        let sealed = if original.as_ref() == Some(&updated) {
+            None
+        } else {
+            let mut nonce = vec![0; suite.aead_nonce_len()];
+            self.entropy.fill(&mut nonce)?;
+            let ciphertext = suite.seal(&key, &nonce, &aad, &updated)?;
+            Some(encode(&(1_u8, nonce, ciphertext))?)
+        };
+        Ok(PreparedIntroduction {
+            sealed,
+            pending,
+            secret: &local.secret,
+            registry: &self.registry,
+        })
+    }
+}
+
+impl Exchange {
+    fn answer(
+        &mut self,
+        signed: &Signed<Decision>,
+        now_ms: u64,
+        secret: &SecretKey,
+        registry: &Registry,
+    ) -> crate::Result<()> {
+        let answer = signed.open(registry)?;
+        let first = self.first.open(registry)?;
+        let to_first =
+            answer.value.request == first.id && answer.value.recipient == first.value.recipient;
+        match &mut self.phase {
+            Phase::First if to_first => {
+                if answer.value.acceptance.is_none() {
+                    self.phase = Phase::Closed(Closure::Declined);
+                } else {
+                    let next = Leg {
+                        request: &self.first,
+                        decision: signed,
+                    }
+                    .second_request(
+                        self.intended.clone(),
+                        self.nonce,
+                        &self.salt,
+                        now_ms,
+                        registry,
+                    )?;
+                    self.phase = Phase::Second {
+                        approval: signed.clone(),
+                        request: Signed::seal(&next, secret, registry)?,
+                        commitment: None,
+                    };
+                }
+            }
+            Phase::Second {
+                approval,
+                request,
+                commitment,
+            } => {
+                if to_first {
+                    if answer.value.acceptance.is_none() && commitment.is_none() {
+                        self.phase = Phase::Closed(Closure::Withdrawn);
+                    } else if answer.id != approval.open(registry)?.id {
+                        return Err(Invalid("first introduction decision already committed").into());
+                    }
+                    return Ok(());
+                }
+                if answer.value.request != request.open(registry)?.id
+                    || answer.value.recipient != self.intended
+                {
+                    return Err(Invalid("unrelated introduction decision").into());
+                }
+                if let Some(previous) = commitment {
+                    if previous.open(registry)?.id != answer.id {
+                        return Err(
+                            Invalid("second introduction decision already committed").into()
+                        );
+                    }
+                } else if answer.value.acceptance.is_none() {
+                    self.phase = Phase::Closed(Closure::Declined);
+                } else {
+                    // pending() must validate both decisions before any bytes are saved.
+                    *commitment = Some(signed.clone());
+                }
+            }
+            _ => return Err(Invalid("unrelated introduction decision").into()),
+        }
+        Ok(())
+    }
+
+    fn pending(&self, now_ms: u64, registry: &Registry) -> crate::Result<Pending> {
+        if self.delivery_expired {
+            return Ok(Pending::Ready(Progress::Closed(Closure::DeliveryExpired)));
+        }
+        let progress = match &self.phase {
+            Phase::First => Progress::First(self.first.clone()),
+            Phase::Closed(reason) => Progress::Closed(*reason),
+            Phase::Second {
+                request,
+                commitment: None,
+                ..
+            } => Progress::Second(request.clone()),
+            Phase::Second {
+                approval,
+                request,
+                commitment: Some(second),
+            } => {
+                return Ok(Pending::Bind(Box::new(bindings(
+                    Leg {
+                        request: &self.first,
+                        decision: approval,
+                    },
+                    Leg {
+                        request,
+                        decision: second,
+                    },
+                    &self.salt,
+                    now_ms,
+                    registry,
+                )?)));
+            }
+        };
+        Ok(Pending::Ready(progress))
+    }
+}

@@ -487,6 +487,32 @@ impl Journal {
         Ok(())
     }
 
+    /// Advances the local introducer's exchange in one durable conditional
+    /// write. The outer error is a journal failure and stops the driver.
+    /// An inner refusal leaves the existing exchange available for retry.
+    pub fn coordinate_introduction(
+        &mut self,
+        node: &mut Node,
+        handle: &airc_node::introduction::Introduction,
+        action: airc_node::introduction::Action<'_>,
+        now_ms: u64,
+    ) -> Result<airc_node::Result<airc_node::introduction::Progress>, Error> {
+        let key = handle.journal_key();
+        let prior = self.private(&key)?;
+        let prepared = match node.prepare_introduction(handle, action, prior.as_deref(), now_ms) {
+            Ok(prepared) => prepared,
+            Err(error) => return Ok(Err(error)),
+        };
+        prepared.commit(|next| match next {
+            Some(bytes) => {
+                Ok(self
+                    .log()
+                    .compare_exchange_private(&key, prior.as_deref(), bytes)?)
+            }
+            None => Ok(self.private(&key)? == prior),
+        })
+    }
+
     /// Looks up state held alongside the journal for its local driver.
     pub fn private(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         Ok(self.log().private(key)?)

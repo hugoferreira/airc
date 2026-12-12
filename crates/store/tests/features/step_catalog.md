@@ -58,6 +58,8 @@ database's backup path. See [upgrade backups](upgrade/backups.feature).
 | Keyword | Step or matcher | Binding |
 |---|---|---|
 | Given, When | `^the caller appends (no records\|the records? "[^"]*"(?:, "[^"]*")*)$` | [Store](../../src/tests/gherkin/journal.rs) |
+| When | `^the caller writes "([^"]+)" expecting (?:no private state\|private state "([^"]+)")$` | [Store](../../src/tests/gherkin/journal.rs) |
+| Then | `^the conditional write (succeeds\|is stale)$` | [Store](../../src/tests/gherkin/journal.rs) |
 | Given | `^the private state holds "([^"]+)"$` | [Store](../../src/tests/gherkin/journal.rs) |
 | Given | `the database refuses updates to private state` | [Store](../../src/tests/gherkin/journal.rs) |
 | When | `^the caller appends "([^"]+)" with join progress and private state "([^"]+)"$` | [Store](../../src/tests/gherkin/journal.rs) |
@@ -96,6 +98,7 @@ database's backup path. See [upgrade backups](upgrade/backups.feature).
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
+| Given | `^the database at "([^"]+)" has private state "([^"]+)"$` | [Store](../../src/tests/gherkin/upgrade.rs) |
 | Given | `^a (matching copy of\|hard link to\|copy with another version of\|publicly readable copy of\|symbolic link to a matching copy of) "([^"]+)" is at "([^"]+)"$` | [Store](../../src/tests/gherkin/upgrade.rs) |
 | Given | `^an interrupted upgrade of "([^"]+)" left its copy at "([^"]+)"$` | [Store](../../src/tests/gherkin/upgrade.rs) |
 | Then | `the store makes no copy` | [Store](../../src/tests/gherkin/upgrade.rs) |

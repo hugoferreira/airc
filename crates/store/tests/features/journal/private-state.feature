@@ -43,3 +43,26 @@ Feature: Private state alongside journal records
       And the log gives no records
       And the log gives the private state "redeemed"
       And the log gives join progress "awaiting grant"
+
+  Rule: A conditional write fails if a different writer already changed the private state
+
+    Scenario: A delayed approval cannot replace a withdrawal
+      Given the caller opens a new log
+      When the caller writes "pending" expecting no private state
+      Then the conditional write succeeds
+      When the caller writes "other" expecting no private state
+      Then the conditional write is stale
+      When the caller writes "withdrawn" expecting private state "pending"
+      Then the conditional write succeeds
+      When the caller writes "approved" expecting private state "pending"
+      Then the conditional write is stale
+      When the caller opens the log again
+      Then the log gives the private state "withdrawn"
+
+    Scenario: A delayed update cannot create an absent record
+      Given the caller opens a new log
+      When the caller writes "approved" expecting private state "pending"
+      Then the conditional write is stale
+      When the caller writes "pending" expecting no private state
+      Then the conditional write succeeds
+      And the log gives the private state "pending"

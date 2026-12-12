@@ -23,10 +23,10 @@ fn bytes(path: &Path) -> Vec<u8> {
         Err(error) => panic!("{error}"),
     }
 }
-fn contains(bytes: &[u8], needle: &[u8]) -> bool {
+pub(super) fn contains(bytes: &[u8], needle: &[u8]) -> bool {
     bytes.windows(needle.len()).any(|window| window == needle)
 }
-fn live(w: &Disk) -> [Vec<u8>; 2] {
+pub(super) fn live(w: &Disk) -> [Vec<u8>; 2] {
     [
         bytes(&w.paths.journal()),
         bytes(&w.paths.dir.join("journal.db-wal")),

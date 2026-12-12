@@ -8,7 +8,8 @@ Unshared references carry just the text. The desktop omits ambiguous
 names from the signed targets. It checks the writing connection for
 `private_dm_references` and omits DM targets with an older daemon.
 The [detached verifier](../../crates/proto/src/introduction.rs) checks
-signed decisions for a generic introduction. Durable consent, independent
+signed decisions for a generic introduction. The [coordinator](../../crates/node/src/node/introduction.rs)
+commits both approvals through the journal. Recipient state, independent
 private identities, delivery and the desktop workflow remain open.
 
 ## Context
@@ -137,12 +138,13 @@ contain third-party keys. Reading them must never trigger an introduction.
 
 ## Proposed exchange design
 
-The implemented parts are reference filtering and highlighting and
-stateless verification of signed requests, decisions and bindings.
-A reference remains the existing signed identity target
-in the sealed DM. Its text alone conveys no permission. The desktop
-matches the identity against locally held cards, including when the
-shared group has never been opened in that window.
+The node filters references and the desktop highlights signed targets.
+The protocol verifies both approvals and seals the chosen contacts.
+The coordinator records its decisions locally. A reference remains the
+existing signed identity target in the sealed DM. Its text alone conveys
+no permission. The desktop matches the identity against locally held
+cards, including when the shared group has never been opened in that
+window.
 
 Use a separate versioned, end-to-end sealed control exchange on existing
 authenticated routes. Require both clients to advertise support before
@@ -195,26 +197,60 @@ in a versioned journal transaction before sending. Seal sensitive
 records at rest and include checkpoint, replay, compaction and restore
 in the format upgrade. A restored stale participant must revalidate
 with the coordinator before release. Old clients must retain their
-existing channels. No new record can be written before the journal
-upgrade and compatibility tests land.
+existing channels. Journal 35 reserves private state for this protocol.
+Upgrading from 34 keeps the checkpoint and all existing rows. A conditional write
+requires the value read by the caller to still be current, so a stale
+update cannot overwrite a terminal decision. Upgrade copies must also
+match the private rows, even if the replica and tail are unchanged.
 
 With both trust decisions, Alice signs a binding for each leg naming
 the recipient's own decision ID and the opposite offer. The decision
-ID covers the request digest, own exchange key and contact commitment. Recipients check her signature, their own key and commitment,
+ID covers the request digest, own exchange key and contact commitment.
+Recipients check her signature, their own key and commitment,
 leg ID and expiry before disclosure. Trust ends with this exchange. A
 malicious introducer could substitute an exchange key or present inconsistent
 decisions. Resolve coordinator rollback, private route correlation and
 partial delivery before enabling the exchange. The current two-party DM
 design cannot guarantee simultaneous delivery.
 
+### Coordinator journal
+
+Each exchange has a local retry key, separate from either request ID.
+The driver's [journal operation](../../crates/runtime/src/journal.rs) opens
+one private row under a key derived from the local introducer's secret.
+The authenticated row selector binds the introducer and retry key.
+The row stores both request nonces, the opening salt, signed requests
+and decisions, and the phase. An unchanged retry checks the row again
+without rewriting it. A changed decision takes effect only if the
+previous ciphertext still matches. Both approvals must be durable
+before either binding is signed. A decline signed against the first
+request after approval withdraws that approval until commitment.
+
+A signing hold allows a signed refusal and prevents issuing either
+request or binding. Expiry closes delivery and preserves evidence of
+commitment. This covers restart with the same journal and retry key.
+Replacing the whole database with an earlier copy can still lose a
+terminal decision. The daemon needs recovery and revalidation across
+peers before it may release a contact.
+
 ## Verification
+
+[Coordinator scenarios](../../crates/runtime/tests/features/journal/recording/introductions.feature)
+exercise conditional writes, both missing trust choices, a competing
+withdrawal, expiry followed by clock reversal, failed commits, restart,
+checkpoint and compaction. They check the database and WAL for the
+two recipient keys and the first nonce. They use local signed fixtures
+and perform no delivery.
 
 [Detached protocol cases](../../crates/proto/tests/features/introduction/consent.feature)
 exercise all production suites. Either missing trust choice, a decline,
 a decision for another request, another introducer, a changed second
-recipient or nonce, unrelated legs or
-expiry prevents the pair of bindings. An attestation for the wrong
-recipient is refused. The verifier checks commitments and cannot confirm
+recipient or nonce, unrelated legs or expiry prevents the pair of
+bindings. An attestation for the wrong recipient is refused. Each suite
+also exercises both directions of [contact relay](../protocol.md#introduction-evidence).
+The cases check the selected identity, endpoint and KEM key, tampering,
+wrong exchange keys, expiry, size, version and a signed choice that
+contradicts its committed contact. The verifier checks commitments and cannot confirm
 that a contact was provisioned independently or the coordinator persisted
 its decision. No live contact exchange has been enabled.
 

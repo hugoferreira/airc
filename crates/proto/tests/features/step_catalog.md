@@ -95,6 +95,8 @@ with a link to the Rust binding for each runner.
 | Then | `a different introducer cannot replace the binding` | [Protocol](../behaviour/introduction.rs) |
 | Then | `the first decision cannot start the second request` | [Protocol](../behaviour/introduction.rs) |
 | Then | `Alice cannot open the intended second request with a different salt` | [Protocol](../behaviour/introduction.rs) |
+| Then | `only the opposite recipient opens each relayed contact` | [Protocol](../behaviour/introduction.rs) |
+| Then | `a signed choice inconsistent with the committed identity prevents disclosure` | [Protocol](../behaviour/introduction.rs) |
 
 ## Message addressing and profiles
 

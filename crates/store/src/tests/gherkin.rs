@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 /// What the last operation on a file gave.
 #[derive(Debug)]
 enum Outcome {
+    Replaced(bool),
     /// The result of appending journal records and private updates together.
     Appended(Result<(), Error>),
     /// [`Log::open`] or [`Log::open_upgrading`].

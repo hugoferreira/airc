@@ -313,9 +313,24 @@ sees both legs. Its binding names the recipient's own decision and the
 opposite offer. The recipient verifies it against locally retained
 correspondence before checking a disclosed contact.
 
-This format has no free-text preview. A commitment takes opaque contact
-bytes. Its caller must validate the contact and enforce the private choice.
-There is no live exchange, new message type, sync frame or journal record.
+This format has no free-text preview. The [contact relay](../crates/proto/src/introduction/contact.rs)
+commits to the exact bytes of the signed contact with an independent
+secret salt. The chosen identity signs its endpoint, deadline, direct
+channel KEM key and one-use exchange key. A primary choice must name
+the request recipient. A private choice must use a different signer.
+The caller must still verify independent key and endpoint provisioning.
+
+A version 1 relay carries a fresh encapsulation and ciphertext. Both
+offers in sender then recipient order, plus the version, authenticate
+the ciphertext. Only the opposite one-use key opens the contact and its
+salt. The reader checks the 16 KiB bound before decoding, verifies the
+signature and commitment, and checks the same expiry as the request.
+An endpoint still requires authentication on connection. A relay
+neither creates a channel nor authorises a reference to a primary key.
+
+The [coordinator](adr/0078-private-references-and-introductions.md#coordinator-journal)
+records its decisions in a private journal row. No message type or sync
+frame carries this evidence yet.
 These checks establish no authority to release a contact after withdrawal,
 expiry or a rollback.
 

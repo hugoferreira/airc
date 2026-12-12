@@ -22,7 +22,7 @@ similar impact, finish the work closest to verified completion first.
 | Order | ADR | Impact | Progress | Next milestone |
 |---|---|---|---|---|
 | 1 | [0075 Archive and deletion](adr/0075-owner-channel-archive-and-deletion.md) | **Critical**. Older copies can retain deleted content. | Clients distinguish proof receipt from signed archive and deletion claims. Neither establishes erasure. A [simulated partition](../crates/node/tests/features/sim/lifecycle/partition.feature) verified that a member and mailbox resolve competing archives and prefer deletion with the owner offline. A [former member](../crates/node/tests/features/sim/lifecycle/exchange.feature) at a new simulated endpoint received deletion from a restarted reader with the owner offline. Loopback checks covered archive backfill, restores on both sides of deletion and [mixed-version deletion](adr/0075-owner-channel-archive-and-deletion.md#verification) with either peer upgrading. Loopback tests verified recovery on both sides of tombstone commit and after the purge checkpoint. [Full and compact invitations](adr/0075-owner-channel-archive-and-deletion.md#proof-only-invitations) stayed pending with another holder online until the issuer returned. Deletion cleared join progress and stale records blocked backup. After deletion and restart, the issuer removed the expired compact verifier and served the proof through a second invitation. A CLI backup racing deletion captured the open group or returned a retryable error. A [sponsored mailbox](adr/0075-owner-channel-archive-and-deletion.md#peer-delivery-and-durable-backfill) at its storage ceiling accepted deletion and delivered it after restart with the owner offline. [Daemon check](daemon.md#backup-and-restore) flags ambiguous temporary files for manual review. | Verify deletion after upgrading a peer that predates lifecycle proofs. Check expiry while a compact invitee awaits archive history and the issuer goes offline. |
-| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. | The [signed decisions](adr/0078-private-references-and-introductions.md#proposed-exchange-design) require explicit trust on both sides. Add durable coordination, private contacts and delivery before enabling introductions. |
+| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Both desktops highlighted signed references with the third participant offline. Revocation and ambiguous names kept new references plain. | The [coordinator](adr/0078-private-references-and-introductions.md#coordinator-journal) persists both trust decisions before signing. Encrypted contact relay passed detached tests. Add recipient state, independent identities, restore checks and delivery before enabling introductions. |
 | 3 | [0074 MCP message delivery](adr/0074-mcp-message-delivery.md) | **High**. Agents need to complete assigned work with MCP alone. | Codex and Claude Code [completed prompted workflows](adr/0074-mcp-message-delivery.md#tool-only-trials) as primary and helper. Neither subscribed to the inbox. | Verify autonomous wake-up separately from stdio delivery, including busy and disconnected sessions and thread and identity checks. |
 | 4 | [0071 GitLab admission](adr/0071-company-gitlab-channel-admission.md) | **Medium**. Teams using GitLab need operator review. Ordinary grants and invitations remain available. | Revised workflow implemented in [PR #6](https://github.com/hugoferreira/airc/pull/6). | Integrate the revision and rehearse it on the destination GitLab instance. The earlier live trial covered a different revision. |
 
@@ -69,7 +69,7 @@ behaviour fails the scenario.
 
 | Priority | ADRs | Progress and next step |
 |---|---|---|
-| High | [0054 Mutation testing](adr/0054-mutation-testing.md) | The [workflow](../.github/workflows/mutations.yml) checks affected patches on changes and generates Store and Protocol mutants weekly. Verify its first hosted runs and classify new misses. |
+| High | [0054 Mutation testing](adr/0054-mutation-testing.md) | The [workflow](../.github/workflows/mutations.yml) checks affected patches on changes and generates Store and Protocol mutants weekly. All five patch jobs passed on [master](https://github.com/hugoferreira/airc/actions/runs/48970328582). Verify the pull request and scheduled runs and classify new misses. |
 | High | [0053 Protocol and crypto](adr/0053-proto-and-crypto-behaviour-tests.md) | Crypto covers production suites and hybrid vectors. Protocol covers signing, pinned commitments, mentions, profiles and delegation chains. Continue with Protocol revisions, sealing, wire formats and migration, and Crypto fingerprints. |
 | Medium | [0040 Integration](adr/0040-integration-behaviour-tests.md) · [0048 MCP](adr/0048-mcp-behaviour-tests.md) · [0046 Desktop](adr/0046-gui-behaviour-tests.md) | Native integration baselines passed. Start MCP task exchange independently. For the desktop pilot, first migrate notification tests or record why they stay in Rust. |
 | Medium | [0050 CLI](adr/0050-cli-behaviour-tests.md) · [0049 Mailbox](adr/0049-mailbox-behaviour-tests.md) · [0051 Local API](adr/0051-api-behaviour-tests.md) · [0052 Network](adr/0052-net-behaviour-tests.md) | The CLI already runs watch, ignore and compact-sharing scenarios. Start the migration with membership. Migrate the other suites as their paths change. |
@@ -201,7 +201,7 @@ and records the checks retained in Rust. Accepted ADR 0044 covers the
 State migration. The proposed [Keys migration](adr/0042-keys-behaviour-tests.md)
 covers upgrades, protection and rotation. The proposed
 [Runtime migration](adr/0045-runtime-behaviour-tests.md) covers the outbox,
-driver recording, journal versions 17–34 and rehearsal. Both sets of
+driver recording, journal versions 17–35 and rehearsal. Both sets of
 features run locally. Proposed ADRs 0046 and 0048–0053 cover Desktop,
 MCP, Mailbox, the command line, the local API, the network and the
 remaining Protocol and Crypto migrations.
@@ -416,9 +416,11 @@ verified sync in both directions with a build that predates the name frame.
 ### Private references and introductions
 
 The protocol checks both signatures and each participant's explicit
-trust in the introducer for one exchange. The desktop cannot yet start
-an introduction. Add durable decisions, recovery after rollback, retry
-after partial delivery and independent private identities. [ADR 0078](adr/0078-private-references-and-introductions.md)
+trust in the introducer for one exchange. Journal 35 preserves the
+coordinator's consent state across restarts. [Encrypted contact relay](protocol.md#introduction-evidence)
+works in detached tests. The desktop cannot yet start an introduction.
+Add recipient decisions, recovery after rollback, retry after partial
+delivery and independent private identities. [ADR 0078](adr/0078-private-references-and-introductions.md)
 records the agreed behaviour and pending design work.
 
 ### Open design questions
