@@ -411,6 +411,14 @@ impl Node {
         let state = &mut held.state;
         let actor = &handle.request.recipient;
         let local = self.locals.get(actor).ok_or(Error::UnknownIdentity)?;
+        // A refusal also closes the request, but it is not a silent dismissal.
+        if matches!(action, Response::Dismiss) {
+            if !matches!(state, State::Waiting | State::Dismissed) {
+                return Err(Invalid("introduction request already answered").into());
+            }
+            *state = State::Dismissed;
+            return Ok(Status::Closed);
+        }
         if let State::Acknowledged { refusal, receipt } = state {
             let verify = |proof| {
                 RefusalReceipt::verify(
@@ -487,10 +495,6 @@ impl Node {
             }
             (State::RefusalPending { .. }, Response::Decline) => {}
             (State::Withdrawing(_) | State::RefusalPending { .. }, _) => return Ok(Status::Closed),
-            (State::Waiting, Response::Dismiss) => {
-                *state = State::Dismissed;
-                return Ok(Status::Closed);
-            }
             (State::Waiting, Response::Receive | Response::ResumeDecision) => {
                 return Ok(Status::Waiting);
             }

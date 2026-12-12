@@ -382,6 +382,9 @@ fn refuse(w: &mut Disk) {
 fn closed(w: &mut Disk) {
     let c = &mut w.exchange.as_mut().unwrap().charlie;
     let original = c.decision.take();
+    if original.is_some() {
+        assert!(c.act(Response::Dismiss, 3).is_err());
+    }
     c.restart();
     if let Some(refusal) = original {
         assert!(matches!(
@@ -392,6 +395,7 @@ fn closed(w: &mut Disk) {
             matches!(c.act(Response::ResumeDecision,4),Ok(Status::Decision(value)) if value == refusal)
         );
     } else {
+        assert!(matches!(c.act(Response::Dismiss, 4), Ok(Status::Closed)));
         assert!(matches!(c.act(Response::Receive, 4), Ok(Status::Closed)));
         assert!(matches!(
             c.act(Response::ResumeDecision, 4),

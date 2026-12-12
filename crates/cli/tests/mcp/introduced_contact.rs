@@ -202,10 +202,11 @@ fn requests(party: &Party, alice: &Party, count: u8) -> Vec<Value> {
 fn pending_requests_need_explicit_trust_for_each_local_approval() {
     let mut bob = Party::new("recipient");
     let alice = Party::new("introducer");
-    let mut expected = requests(&bob, &alice, 3);
+    let mut expected = requests(&bob, &alice, 4);
     let first = text(&expected[0], "request");
     let second = text(&expected[1], "request");
-    let last = text(&expected[2], "request");
+    let declined = text(&expected[2], "request");
+    let last = text(&expected[3], "request");
     let who = text(&expected[0], "introducer");
     bob.start();
     let mut mcp = Mcp::start(&bob);
@@ -295,11 +296,18 @@ fn pending_requests_need_explicit_trust_for_each_local_approval() {
     assert_eq!(bob.json(&accept), json!({}));
     for _ in 0..2 {
         assert_eq!(bob.json(&["contact", "decline", &approved]), json!({}));
+        assert_eq!(bob.json(&["contact", "decline", &declined]), json!({}));
+        for request in [&declined, &approved] {
+            assert_eq!(
+                bob.error(&["contact", "dismiss", request]).0,
+                "invalid_argument"
+            );
+        }
         assert_eq!(bob.json(&["contact", "dismiss", &second]), json!({}));
     }
     bob.stop();
     bob.start();
-    assert_eq!(bob.json(&list), json!({"requests":&expected[2..]}));
+    assert_eq!(bob.json(&list), json!({"requests":&expected[3..]}));
     assert_eq!(bob.error(&accept).0, "invalid_argument");
     assert_eq!(
         bob.error(&["contact", "accept", &second, "--trust-introducer", &who])
