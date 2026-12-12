@@ -756,19 +756,27 @@ The Protocol, Node, Runtime, Daemon, and Mailbox suites and strict Clippy
 passed. Two further mutations failed the checks for portable proof
 precedence and structural role authority.
 
-In the [late key delivery scenario](../../crates/node/tests/features/sim/recovery/history.feature),
-a recovered owner held the encrypted source message without its key.
-The observer sent the key in the successor. Before delivery, the device
-recorded a deletion approved by the recovered owner and the observer.
-After sync and again after purge and checkpoint replay, the device
-read the exact signed delivery in the successor. The source, cutover
-and recipient matched. The same deletion proof survived purge and replay.
-At deletion and at both later checks, source reads, fetches, history
-archive exports, new key deliveries and missing epoch queries returned
-`DeletedChannel`. Raw envelope export returned `None`. Removing the shared check
-made the query return `UnknownChannel`. The simulation checks access and
-retention. It does not count key unwrap operations.
-Run `cargo xtask scenario node deleted_source_delivery` to repeat it.
+In the [Node key delivery scenarios](../../crates/node/tests/features/sim/recovery/history.feature),
+a recovered device held an encrypted source message without its key.
+The observer sent the key in the successor. The recovered owner and
+the observer approved deletion. In one case the device recorded deletion
+before the delivery arrived. In the other it received the delivery and
+read the source message before recording deletion.
+
+In both cases deletion closed source access immediately. Reads, fetches,
+history archive exports, new key deliveries and missing epoch queries
+returned `DeletedChannel`. Raw envelope export returned `None`. Removing
+the shared deletion check made the query return `UnknownChannel`.
+
+The simulator applied incremental checkpoint changes to saved rows across
+purge. Only successor entries remained and the result matched a full
+checkpoint. Omitting retired row removal failed both scenarios. After
+restart the device retained the same deletion proof, still refused source
+access and read the exact signed delivery in the successor. Its source,
+cutover and recipient matched. The simulation cannot establish erasure
+of decoded keys or count key unwrap operations. Repeat with
+`cargo xtask scenario node deleted_source_delivery` and
+`cargo xtask scenario node held_source_delivery`.
 
 The [CLI and MCP process test](../../crates/cli/tests/mcp/group_administration.rs)
 runs archive and deletion through real commands. The creating owner

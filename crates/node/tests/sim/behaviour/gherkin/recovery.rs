@@ -23,6 +23,7 @@ pub(super) struct HistoryExample {
     device: Node,
     key: PublicKey,
     deliveries: Vec<MsgId>,
+    saved: crate::checkpoints::Saved,
     archive: Option<HistoryExport>,
     imported: Option<HistoryImport>,
     time: u64,
@@ -79,6 +80,7 @@ fn recovered_device(s: &mut Scenario, pinned: String) {
                 device,
                 key,
                 deliveries: Vec::new(),
+                saved: Default::default(),
                 archive: None,
                 imported: None,
                 time: 4,
@@ -146,13 +148,15 @@ fn deliver_history(s: &mut Scenario) {
     h.deliveries = delivered;
 }
 
-#[when("the recovered device records the source deletion before the delivery arrives")]
-fn delete_source(s: &mut Scenario) {
+#[when(
+    regex = r"^the recovered device records the source deletion (before|after) the delivery arrives$"
+)]
+fn delete_source(s: &mut Scenario, order: String) {
     let h = s.recovery.as_mut().unwrap();
     let source = &h.source.source;
     assert!(!h.deliveries.is_empty());
     for id in &h.deliveries {
-        assert!(h.device.channel_holding(id).is_none());
+        assert_eq!(h.device.channel_holding(id).is_some(), order == "after");
     }
     let proof = h.source.deletion_proof();
     let receipt = h.device.prepare_lifecycle_receipt(source, &proof).unwrap();
@@ -214,20 +218,43 @@ fn retained_delivery(s: &mut Scenario) {
     }
 }
 
-#[when("the recovered device purges the source and restarts from its checkpoint")]
-fn purge_and_restart(s: &mut Scenario) {
+#[when("the recovered device purges the source")]
+fn purge_source(s: &mut Scenario) {
     let h = s.recovery.as_mut().unwrap();
     let source = &h.source.source;
     let proof = h.device.lifecycle_proof(source).unwrap().to_vec();
     assert!(h.device.has_retired_history());
+    h.saved.write(&mut h.device);
+    assert!(h.saved.checkpoint() == h.device.checkpoint().unwrap());
     h.device.purge_retired_history();
-    let checkpoint = h.device.checkpoint().unwrap();
+    h.saved.write(&mut h.device);
+    assert_eq!(h.device.lifecycle_proof(source), Some(proof.as_slice()));
+}
+
+#[then("the incremental checkpoint keeps only successor entries")]
+fn successor_checkpoint(s: &mut Scenario) {
+    let h = s.recovery.as_mut().unwrap();
+    let successor = h.device.succession(&h.source.source).unwrap().successor;
+    let checkpoint = h.saved.checkpoint();
+    assert_eq!(checkpoint.rows.len(), h.device.held(&successor));
+    assert!(
+        checkpoint == h.device.checkpoint().unwrap(),
+        "incremental purge differs from a full checkpoint"
+    );
+}
+
+#[when("the recovered device restarts from the incremental checkpoint")]
+fn restart_after_purge(s: &mut Scenario) {
+    let h = s.recovery.as_mut().unwrap();
+    let source = &h.source.source;
+    let proof = h.device.lifecycle_proof(source).unwrap();
+    let checkpoint = h.saved.checkpoint();
     let (mut restarted, key) = recovered_key_device(&h.source);
     assert_eq!(key, h.key);
     restarted.restore_checkpoint(&checkpoint).unwrap();
     restarted.restored();
     assert!(!restarted.has_retired_history());
-    assert_eq!(restarted.lifecycle_proof(source), Some(proof.as_slice()));
+    assert_eq!(restarted.lifecycle_proof(source), Some(proof));
     h.device = restarted;
 }
 

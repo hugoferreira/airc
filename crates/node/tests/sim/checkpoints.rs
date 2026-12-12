@@ -7,14 +7,14 @@ use airc_node::Checkpoint;
 
 /// Keeps the latest state and applies row changes, as `airc-store` does.
 #[derive(Default)]
-struct Saved {
+pub(super) struct Saved {
     state: Vec<u8>,
     rows: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 
 impl Saved {
     /// Writes the node's changes and returns how many rows they put.
-    fn write(&mut self, node: &mut Node) -> usize {
+    pub(super) fn write(&mut self, node: &mut Node) -> usize {
         let changes = node.checkpoint_changes().unwrap();
         for key in &changes.removed {
             self.rows.remove(key);
@@ -26,7 +26,7 @@ impl Saved {
         put
     }
 
-    fn checkpoint(&self) -> Checkpoint {
+    pub(super) fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
             state: self.state.clone(),
             rows: self.rows.clone(),

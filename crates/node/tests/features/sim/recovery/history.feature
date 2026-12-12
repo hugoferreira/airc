@@ -30,8 +30,7 @@ Feature: Channel history after owner recovery
 
   Rule: Deletion closes the source but keeps signed key deliveries in the successor
 
-    @deleted_source_delivery
-    Scenario: A delivery reaches the recovered device after source deletion
+    Background:
       Given a device holds the recovered key for a certified cutover with pinned owner history
       When the recovered device follows the source channel
       And the recovery replicas synchronize
@@ -41,12 +40,32 @@ Feature: Channel history after owner recovery
       And the recovered device reads no messages in the source history
 
       When the observer delivers the source history keys
-      And the recovered device records the source deletion before the delivery arrives
+
+    @deleted_source_delivery
+    Scenario: A delivery reaches the recovered device after source deletion
+      When the recovered device records the source deletion before the delivery arrives
       Then the recovered device refuses history requests for "Before the recovery" in the deleted source
       When the recovery replicas synchronize
       Then the recovered device holds the signed delivery in the successor
       And the recovered device refuses history requests for "Before the recovery" in the deleted source
-      When the recovered device purges the source and restarts from its checkpoint
+      When the recovered device purges the source
+      Then the incremental checkpoint keeps only successor entries
+      When the recovered device restarts from the incremental checkpoint
+      Then the recovered device holds the signed delivery in the successor
+      And the recovered device refuses history requests for "Before the recovery" in the deleted source
+
+    @held_source_delivery
+    Scenario: Deletion closes history that the recovered device could already read
+      When the recovery replicas synchronize
+      Then the recovered device holds the signed delivery in the successor
+      And the recovered device reads "Before the recovery" in the source history
+
+      When the recovered device records the source deletion after the delivery arrives
+      Then the recovered device refuses history requests for "Before the recovery" in the deleted source
+      And the recovered device holds the signed delivery in the successor
+      When the recovered device purges the source
+      Then the incremental checkpoint keeps only successor entries
+      When the recovered device restarts from the incremental checkpoint
       Then the recovered device holds the signed delivery in the successor
       And the recovered device refuses history requests for "Before the recovery" in the deleted source
 
