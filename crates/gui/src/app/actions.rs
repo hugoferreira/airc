@@ -613,7 +613,10 @@ impl Chat {
                     );
                 }
             }
-            Action::Thread(thread::Action::Close) => self.app.thread = None,
+            Action::Thread(thread::Action::Close) => {
+                self.app.thread = None;
+                self.watch_references();
+            }
             Action::Thread(thread::Action::Watch(watch)) => {
                 if let Some(thread) = &self.app.thread {
                     self.begin_write(

@@ -203,3 +203,6 @@ pub const MAX_SUBCHANNEL_PATTERNS: usize = 64;
 pub const EDIT_WINDOW_MS: u64 = 300_000;
 /// Text of a retraction or moderation notice reason, in bytes of UTF-8.
 pub const MAX_REASON_BYTES: usize = 512;
+
+/// Upper bound on each detached introduction payload or committed contact.
+pub const MAX_INTRODUCTION_BYTES: usize = 16 * 1024;

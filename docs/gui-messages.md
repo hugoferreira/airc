@@ -43,6 +43,11 @@ message checks membership again. If more than one participant matches
 the same name in a DM, AiRC sends just the text. It also sends just
 the text when the connected daemon lacks DM reference filtering.
 
+Both DM windows can highlight a signed reference using a matching card
+already held by their own daemon, even if the named participant is offline.
+The desktop does not need to open the shared group first. A name without a
+signed target stays plain. Showing a reference never contacts that person.
+
 Start a draft with `/` to use a [composer command](gui.md#composer-commands).
 
 ## Formatting and links

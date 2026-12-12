@@ -131,6 +131,16 @@ impl Chat {
                 .map(|thread| Watch::Thread(thread.key.clone())),
             PAGE_REFRESH,
         );
+        self.reference_poll.watch(
+            &worker.lookups,
+            Slot::References,
+            self.app
+                .references
+                .clone()
+                .filter(|_| online)
+                .map(Watch::References),
+            GROUP_REFRESH,
+        );
         self.group_poll.watch(
             &worker.commands,
             Slot::Group,
@@ -249,6 +259,52 @@ impl Chat {
         let peers: Vec<String> = wanted.iter().map(|(_, peer)| peer.clone()).collect();
         if self.lookup(Query::DirectNames(wanted)) {
             self.app.names_asked.0.extend(peers);
+        }
+    }
+
+    /// Rebuild the watch only when the page or thread changes. A name in
+    /// the message text never triggers a lookup.
+    pub(super) fn watch_references(&mut self) {
+        let Some(channel) = self.app.channel().filter(|c| c.kind == ChannelKind::Direct) else {
+            return;
+        };
+        let identity = &self
+            .app
+            .workspace
+            .as_ref()
+            .expect("listed channel")
+            .identity
+            .identity;
+        let pages = [
+            self.app.timeline.page.as_ref(),
+            self.app
+                .thread
+                .as_ref()
+                .and_then(|thread| thread.timeline.page.as_ref()),
+        ];
+        let targets: std::collections::BTreeSet<_> = pages
+            .into_iter()
+            .flatten()
+            .flat_map(|page| &page.items)
+            .flat_map(|item| &item.mentions)
+            .filter(|id| *id != identity && Some(*id) != channel.peer.as_ref())
+            .cloned()
+            .collect();
+        let channel = channel.channel.clone();
+        let identity = identity.clone();
+        let before = self.app.reference_names.len();
+        self.app
+            .reference_names
+            .retain(|id, _| targets.contains(id));
+        self.app.references = (!targets.is_empty()).then(|| {
+            std::sync::Arc::new(crate::daemon::References {
+                identity,
+                channel,
+                targets,
+            })
+        });
+        if before != self.app.reference_names.len() {
+            self.app.refresh_dm_names();
         }
     }
 
@@ -408,6 +464,7 @@ impl Chat {
                             }
                         }
                         self.app.timeline.accept_with_activity(page, activity);
+                        self.watch_references();
                         self.request_originals();
                     }
                     Err(airc_api::client::Error::Api(error))
@@ -455,6 +512,7 @@ impl Chat {
                     Ok(page) if page.sub == key.stream.sub => {
                         thread.accept(*page);
                         let notice = thread.activity.take();
+                        self.watch_references();
                         self.request_originals();
                         if let Some(notice) = notice {
                             self.lookup(Query::ActivityRead(notice));
@@ -495,16 +553,7 @@ impl Chat {
                                 self.app.direct_names()
                             };
                             names.extend(cards);
-                            if names != self.app.names {
-                                let before = std::mem::take(&mut self.app.names);
-                                self.app.mark_timeline_layout(
-                                    crate::message::LayoutUpdate::Names {
-                                        before: &before,
-                                        after: &names,
-                                    },
-                                );
-                                self.app.names = names;
-                            }
+                            self.app.update_names(names);
                             self.app.revisions |= group.policy.is_some();
                             self.app.group = Some(group);
                             self.app.refresh_forge(&self.ctx);
@@ -570,6 +619,20 @@ impl Chat {
                 }
             }
             Event::Write(result) => self.finish_write(result),
+            Event::References(keys, result) => {
+                self.reference_poll.busy = false;
+                if self.app.references.as_ref() != Some(&keys) {
+                    return;
+                }
+                if let Ok(cards) = result {
+                    self.app.reference_names = cards
+                        .into_iter()
+                        .filter(|(_, name)| !name.trim().is_empty())
+                        .map(|(id, name)| (id, literal(&name, false)))
+                        .collect();
+                    self.app.refresh_dm_names();
+                }
+            }
             Event::DirectNames(peers, result) => match result {
                 Ok(cards) => {
                     let mut added = false;
@@ -992,6 +1055,27 @@ impl Chat {
 }
 
 impl App {
+    fn refresh_dm_names(&mut self) {
+        let mut names = self.direct_names();
+        for card in self.group.iter().flat_map(|group| &group.cards) {
+            if !card.display_name.trim().is_empty() {
+                names.insert(card.identity.clone(), literal(&card.display_name, false));
+            }
+        }
+        self.update_names(names);
+    }
+
+    fn update_names(&mut self, names: HashMap<String, String>) {
+        if self.names != names {
+            let before = std::mem::take(&mut self.names);
+            self.mark_timeline_layout(crate::message::LayoutUpdate::Names {
+                before: &before,
+                after: &names,
+            });
+            self.names = names;
+        }
+    }
+
     pub(super) fn page_key(&self) -> Option<PageKey> {
         Some(PageKey {
             archive_proof: self.channel().and_then(|held| held.archive_proof.clone()),

@@ -9,6 +9,8 @@
 //!   tests of the package, and restores the files. A patch whose tests
 //!   pass shows a behaviour that no test states.
 
+mod selection;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -19,7 +21,8 @@ usage: cargo xtask <task>
   check                          format check, clippy, build, and tests
   scenario <target> [tag]        features of a target, or of one tag
   step-usage [target]            definitions and authored uses of steps in TSV
-  mutate <package> <patch>...    tests of the package under each patch";
+  mutate <package> <patch>...    tests of the package under each patch
+  mutate-changed <package> <base>  patches affected by changes since a Git revision";
 
 const STEP_USAGE_ENV: &str = "AIRC_STEP_USAGE";
 
@@ -95,6 +98,24 @@ const FEATURES: &[Features] = &[
         selector: "AIRC_STATE_SCENARIO",
         package: "airc-state",
         test: &["--test", "behaviour", "settings::scenarios"],
+    },
+    Features {
+        name: "keys",
+        selector: "AIRC_KEYS_SCENARIO",
+        package: "airc-keys",
+        test: &["--lib", "tests::behaviour::scenarios"],
+    },
+    Features {
+        name: "crypto",
+        selector: "AIRC_CRYPTO_SCENARIO",
+        package: "airc-crypto",
+        test: &["--test", "behaviour", "scenarios"],
+    },
+    Features {
+        name: "runtime-journal",
+        selector: "AIRC_RUNTIME_SCENARIO",
+        package: "airc-runtime",
+        test: &["--test", "behaviour", "journal::scenarios"],
     },
     Features {
         name: "runtime-outbox",
@@ -177,6 +198,9 @@ fn main() -> ExitCode {
             Ok(())
         }),
         ["step-usage", target] => in_workspace(|root, _| step_usage(root, target)),
+        ["mutate-changed", package, base] => {
+            in_workspace(|root, _| selection::run_changed(root, package, base))
+        }
         ["mutate", package, patches @ ..] if !patches.is_empty() => {
             in_workspace(|root, directory| mutate(root, directory, package, patches))
         }

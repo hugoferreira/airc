@@ -33,6 +33,8 @@ sha2 = { version = "0.11", default-features = false }
 x-wing = { version = "=0.1.1", features = ["hazmat", "zeroize"] }
 
 [dev-dependencies]
+airc-crypto = { path = ".", features = ["insecure-test-suite", "test-utils"] }
+cucumber = { package = "airc-testing", path = "../testing" }
 smallvec = "1.16"
 
 [lints]

@@ -64,6 +64,7 @@ pub struct Chat {
     now: Instant,
     workspace_poll: Poll,
     group_poll: Poll,
+    reference_poll: Poll,
     page_poll: Poll,
     detail_poll: Poll,
     lookup_serial: u64,
@@ -123,6 +124,8 @@ struct App {
     newer: bool,
     group: Option<Group>,
     names: HashMap<String, String>,
+    references: Option<std::sync::Arc<crate::daemon::References>>,
+    reference_names: HashMap<String, String>,
     /// Every display name read from a group channel since the client
     /// started, by identity. A direct channel publishes no names of its
     /// own: its members are shown by the names read elsewhere.
@@ -269,6 +272,7 @@ impl Chat {
             now: Instant::now(),
             workspace_poll: Poll::default(),
             group_poll: Poll::default(),
+            reference_poll: Poll::default(),
             page_poll: Poll::default(),
             detail_poll: Poll::default(),
             lookup_serial: 0,

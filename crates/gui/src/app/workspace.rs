@@ -55,6 +55,8 @@ impl Chat {
             self.app.details = None;
             self.app.detail_error = None;
             self.app.names.clear();
+            self.app.references = None;
+            self.app.reference_names.clear();
             if !self.app.is_group() {
                 self.app.names = self.app.direct_names();
             }
@@ -505,6 +507,7 @@ impl App {
     /// group channels, and this identity's own.
     pub(super) fn direct_names(&self) -> HashMap<String, String> {
         let mut names = self.known.clone();
+        names.extend(self.reference_names.clone());
         if let Some(workspace) = &self.workspace
             && let Some(card) = &workspace.profile.card
             && !card.display_name.trim().is_empty()

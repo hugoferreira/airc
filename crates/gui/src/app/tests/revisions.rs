@@ -480,11 +480,50 @@ fn dm_references_recheck_shared_membership_for_sends_and_edits() {
     a.share(&c, &ab);
     c.send(&ab, "All three", &[]);
     synced(&ab, "All three");
-    edit("Now ask @Charlie");
+    edit("Late card for @Charlie");
     wait(3);
+    reader.until("Late card for @Charlie");
+    assert!(
+        !reader
+            .highlighted
+            .iter()
+            .any(|(line, _)| line.contains("Late card for @Charlie"))
+    );
+    c.call(&Request::ProfileSet {
+        card: card("Charlie"),
+    })
+    .unwrap();
+    for daemon in [&a, &b] {
+        daemon.until(
+            &Request::CardList {
+                channel: ab.clone(),
+            },
+            "shared Charlie card",
+            |page| {
+                page["cards"].as_array().unwrap().iter().any(|card| {
+                    card["identity"] == charlie_key && card["display_name"] == "Charlie"
+                })
+            },
+        );
+    }
+    reader.wait_for("a card arriving after the DM", |screen| {
+        screen
+            .highlighted
+            .iter()
+            .any(|(line, word)| line.contains("Late card for @Charlie") && word == "@Charlie")
+            .then_some(())
+    });
+    c.call(&Request::Stop).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while c.call(&Request::Status).is_ok() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    edit("Now ask @Charlie");
+    wait(4);
     let decoded: api::Revisions = b.call_as(&revisions).unwrap();
     assert_eq!(
-        decoded.items[2].mentions,
+        decoded.items[3].mentions,
         std::slice::from_ref(&charlie_key)
     );
     reader.until("Now ask @Charlie");
@@ -502,6 +541,20 @@ fn dm_references_recheck_shared_membership_for_sends_and_edits() {
     sender.until("Connected");
     sender.chat.select(Stream::main(direct.clone()));
     sender.until("Update from @Charlie");
+    // Both screens must resolve the signed reference from their own
+    // daemon, even if the shared group has never been opened here.
+    let highlighted = |screen: &Screen, text: &str| {
+        screen
+            .highlighted
+            .iter()
+            .any(|(body, word)| body.contains(text) && word == "@Charlie")
+    };
+    for screen in [&mut reader, &mut sender] {
+        screen.wait_for(
+            "the signed reference to be highlighted while Charlie is offline",
+            |screen| highlighted(screen, "Update from @Charlie").then_some(()),
+        );
+    }
     let duplicate_names = |screen: &mut Screen| {
         for key in [&bob_key, &charlie_key] {
             screen.chat.app.names.insert(key.clone(), "Charlie".into());
@@ -564,9 +617,19 @@ fn dm_references_recheck_shared_membership_for_sends_and_edits() {
     })
     .unwrap();
     edit("Ask @Charlie later");
-    wait(4);
+    wait(5);
     let decoded: api::Revisions = b.call_as(&revisions).unwrap();
-    assert!(decoded.items[3].mentions.is_empty());
+    assert!(decoded.items[4].mentions.is_empty());
+    reader.until("Ask @Charlie later");
+    assert!(!highlighted(&reader, "Ask @Charlie later"));
+    assert!(highlighted(&reader, "Update from @Charlie"));
+    let c = fixture.start(&charlie);
+    c.call(&Request::PeerAdd {
+        addr: a.call_as::<api::Status>(&Request::Status).unwrap().addr,
+    })
+    .unwrap();
+    let barrier = a.send(&ac, "Back online", &[&charlie_key]);
+    c.mention_event(&barrier);
     let activity: api::ActivityPage = c
         .call_as(&Request::ActivityList {
             include_mutes: false,

@@ -119,6 +119,7 @@ pub(crate) struct ThreadKey {
 pub(crate) enum Watch {
     Workspace,
     Group(String),
+    References(Arc<References>),
     Page(PageKey),
     Thread(ThreadKey),
     Detail(String, Detail),
@@ -138,6 +139,7 @@ pub(crate) enum Watch {
 pub(crate) enum Slot {
     Workspace,
     Group,
+    References,
     Page,
     Thread,
     Detail,
@@ -226,6 +228,7 @@ pub(crate) enum WriteResult {
 pub(crate) enum Event {
     DaemonConnectionChanged,
     Workspace(Box<Result<Workspace, Error>>),
+    References(Arc<References>, Result<BTreeMap<String, String>, Error>),
     Group(String, Result<Group, Error>),
     Page(PageKey, Result<Page, Error>),
     Thread(ThreadKey, Result<Box<api::ThreadPage>, Error>),
@@ -409,6 +412,7 @@ fn watch_changes(
 enum Answer {
     Workspace(Box<Workspace>),
     Group(Group),
+    References(BTreeMap<String, String>),
     Page(Page),
     Thread(Box<api::ThreadPage>),
     Detail(Details),
@@ -424,6 +428,7 @@ impl Watch {
         connection.call(|client| {
             Ok(match self {
                 Self::Workspace => Answer::Workspace(Box::new(workspace(client)?)),
+                Self::References(keys) => Answer::References(keys.names(client)?),
                 Self::Group(channel) => Answer::Group(group(client, channel)?),
                 Self::Page(key) => Answer::Page(page(client, key)?),
                 Self::Thread(key) => {
@@ -485,6 +490,7 @@ impl Watch {
         }
         match self {
             Self::Workspace => Event::Workspace(Box::new(take!(Workspace).map(|w| *w))),
+            Self::References(keys) => Event::References(keys.clone(), take!(References)),
             Self::Group(channel) => Event::Group(channel.clone(), take!(Group)),
             Self::Page(key) => Event::Page(key.clone(), take!(Page)),
             Self::Thread(key) => Event::Thread(key.clone(), take!(Thread)),
@@ -517,11 +523,16 @@ impl Watched {
     }
 }
 
-/// Makes every watch due now.
+/// Refresh on change. A reference scan reads every shared group's cards,
+/// so coalesce successive changes for up to five seconds.
 fn mark_due(watches: &mut BTreeMap<Slot, Watched>) {
     let now = Instant::now();
     for watched in watches.values_mut() {
-        watched.due = now;
+        watched.due = if matches!(watched.watch, Watch::References(_)) {
+            watched.due.min(now + Duration::from_secs(5))
+        } else {
+            now
+        };
     }
 }
 
@@ -551,6 +562,7 @@ fn read_due(
     if changed {
         for (slot, watched) in watches.iter_mut() {
             if !due.contains(slot)
+                && *slot != Slot::References
                 && watched.read_while(visible)
                 && read_one(watched, connection, results).is_none()
             {
@@ -1106,6 +1118,42 @@ fn workspace(client: &mut Client) -> Result<Workspace, Error> {
         channels,
         profile,
     })
+}
+
+/// Signed third-party targets on screen in one identity's direct conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct References {
+    pub identity: String,
+    pub channel: String,
+    pub targets: BTreeSet<String>,
+}
+
+impl References {
+    /// One local card list per shared group, regardless of how many keys
+    /// appear in a message. Follow the participant view's timestamp rule.
+    fn names(&self, client: &mut Client) -> Result<BTreeMap<String, String>, Error> {
+        check_primary_identity(client, &self.identity)?;
+        let mut latest = BTreeMap::new();
+        for channel in lists::channels(client)?
+            .iter()
+            .filter(|channel| airc_api::participant::shared(channel))
+        {
+            for card in lists::cards(client, &channel.channel)? {
+                if self.targets.contains(&card.identity) {
+                    let entry = latest
+                        .entry(card.identity)
+                        .or_insert((card.timestamp_ms, card.display_name.clone()));
+                    if card.timestamp_ms > entry.0 {
+                        *entry = (card.timestamp_ms, card.display_name);
+                    }
+                }
+            }
+        }
+        Ok(latest
+            .into_iter()
+            .map(|(key, (_, name))| (key, name))
+            .collect())
+    }
 }
 
 /// The named cards of the other members of direct channels, given as

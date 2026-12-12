@@ -274,6 +274,8 @@ dependencies = [
 name = "airc-crypto"
 version = "0.3.0"
 dependencies = [
+ "airc-crypto",
+ "airc-testing",
  "blake3",
  "chacha20poly1305",
  "ed25519-dalek",
@@ -369,6 +371,7 @@ version = "0.3.0"
 dependencies = [
  "airc-crypto",
  "airc-state",
+ "airc-testing",
  "argon2",
  "hex",
  "keyring",

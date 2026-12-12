@@ -264,6 +264,21 @@ Feature: Record lifecycle decisions and authority evidence
       And the replica for Ben selects "deletion"
 
 
+    Scenario: An unchanged seat does not let a retired key approve deletion
+      Given Alice creates a channel with Helen as a permanent observer
+      And the replicas synchronize
+      When Ben follows the channel without a grant
+      Given the replica for Ben pins Helen's owner enrollment with Olive as recovery signer
+      And the replica for Ben learns that Helen rotated owner signing authority to Joan
+      And the lifecycle statement deletes the group
+      When Alice approves the lifecycle statement as the creating owner
+      And Helen approves the lifecycle statement as observer Helen
+      And the parties package the portable lifecycle proof as "retired approval"
+      And Ben prepares receipt of "retired approval"
+      Then the receipt check refuses the signer
+      When the prepared receipt is replayed after commit
+      Then the replica for Ben holds no selected lifecycle proof
+
     Scenario: A retired observer key cannot establish a previously unlearned move
       Given Alice creates a channel with Helen as a permanent observer
       And the replicas synchronize

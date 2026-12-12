@@ -14,6 +14,7 @@ mod encoding;
 mod envelope;
 mod error;
 mod ids;
+pub mod introduction;
 mod keys;
 pub mod lifecycle;
 pub mod limits;

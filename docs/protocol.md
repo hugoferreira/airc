@@ -297,6 +297,28 @@ no evidence of a specific shared identity and is omitted. These checks
 use local state. Reading earlier messages follows the original rules.
 [Private references](adr/0078-private-references-and-introductions.md)
 
+### Introduction evidence
+
+[ADR 0078](adr/0078-private-references-and-introductions.md) defines a
+separate exchange. The [detached verifier](../crates/proto/src/introduction.rs)
+uses version-one signing domains for a generic request, decision and
+introducer binding. The first request commits to the introducer, second
+recipient and second nonce with an independent salt kept by the introducer.
+The second request commits to the first decision ID. The coordinator must
+open the commitment before asking the second recipient and must consume
+both approvals atomically before signing the bindings.
+Each decision binds the entire request, contact choice, salted commitment,
+one-use exchange key and explicit introducer trust. Only the coordinator
+sees both legs. Its binding names the recipient's own decision and the
+opposite offer. The recipient verifies it against locally retained
+correspondence before checking a disclosed contact.
+
+This format has no free-text preview. A commitment takes opaque contact
+bytes. Its caller must validate the contact and enforce the private choice.
+There is no live exchange, new message type, sync frame or journal record.
+These checks establish no authority to release a contact after withdrawal,
+expiry or a rollback.
+
 ## Membership
 
 ACL operations in a group channel:
