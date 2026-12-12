@@ -17,6 +17,7 @@ mod conversation;
 enum Pending {
     #[default]
     Idle,
+    AccessChange,
     Refresh,
     Navigate,
     Send,
@@ -150,11 +151,21 @@ impl View {
 
     fn access(&mut self, status: Status) -> Option<Operation> {
         if self.status.as_ref() != Some(&status) {
+            let initial = self.status.is_none();
             self.clear();
             self.status = Some(status);
-            return Some(self.refresh());
+            if initial {
+                return Some(self.refresh());
+            }
+            // Drain queued reads and confirmations before requesting the new
+            // page. An old Status must not confirm an old page as latest.
+            self.pending = Pending::AccessChange;
+            return Some(Operation::Status {});
         }
         match &mut self.pending {
+            // Status does not cancel Follow. Confirm the replacement read
+            // like navigation in case a queued Follow still produces a page.
+            Pending::AccessChange => Some(self.read(None)),
             Pending::ConfirmRead(result) => match result.take() {
                 Some(page) => Some(self.follow(page)),
                 None => self.refused(),

@@ -186,7 +186,7 @@ fn changed_access_discards_unconfirmed_navigation() {
     view.draft.push_str("pending");
     view.read(Some("A".into()));
     assert!(matches!(
-        view.update(page("older")),
+        view.update(page("changed latest")),
         Some(Operation::Status {})
     ));
     let reader = Status {
@@ -195,16 +195,27 @@ fn changed_access_discards_unconfirmed_navigation() {
     };
     assert!(matches!(
         view.access(reader.clone()),
-        Some(Operation::Read { before: None, .. })
+        Some(Operation::Status {})
     ));
     assert!(view.page.is_none());
     assert!(view.draft.is_empty());
-    assert!(view.access(reader).is_none());
+    // The queued read can finish before its old confirmation.
+    assert!(view.update(page("older")).is_none());
+    assert!(view.page.is_none());
+    // The old confirmation and the new Status can both arrive.
+    assert!(matches!(
+        view.access(reader.clone()),
+        Some(Operation::Read { before: None, .. })
+    ));
+    assert!(view.access(reader.clone()).is_none());
     assert!(view.busy());
     assert!(matches!(
         view.update(page("fresh")),
-        Some(Operation::Follow { before: None, .. })
+        Some(Operation::Status {})
     ));
+    assert!(
+        matches!(view.access(reader), Some(Operation::Follow { cursor, before: None, .. }) if cursor == "fresh")
+    );
 }
 
 #[test]
@@ -228,4 +239,73 @@ fn refused_follow_and_send_keep_the_editor_locked_until_refresh() {
     view.update(page("refreshed"));
     assert!(!view.busy());
     assert_eq!(view.draft, "keep");
+}
+
+#[test]
+fn archive_before_older_page_cannot_present_it_as_latest() {
+    let mut view = View::default();
+    view.access(writer());
+    view.update(page("latest"));
+    view.read(Some("A".into()));
+    let archive = Status {
+        archived: true,
+        writer: false,
+        ..writer()
+    };
+    let request = view.access(archive.clone());
+    let stale = view.update(page("older"));
+    assert!(view.busy());
+    assert!(view.page.is_none());
+    assert!(stale.is_none());
+    assert!(matches!(request, Some(Operation::Status {})));
+    assert!(matches!(
+        view.access(archive.clone()),
+        Some(Operation::Read {
+            before: None,
+            sub: None
+        })
+    ));
+    assert!(matches!(
+        view.update(page("fresh")),
+        Some(Operation::Status {})
+    ));
+    assert!(view.busy());
+    assert!(
+        matches!(view.access(archive), Some(Operation::Follow { cursor, before: None, sub: None }) if cursor == "fresh")
+    );
+    assert!(!view.busy());
+}
+
+#[test]
+fn follow_surviving_access_check_cannot_replace_latest() {
+    let mut view = View::default();
+    view.access(writer());
+    view.update(page("latest"));
+    view.read(Some("A".into()));
+    view.update(page("older"));
+    assert!(matches!(
+        view.access(writer()),
+        Some(Operation::Follow {
+            before: Some(_),
+            ..
+        })
+    ));
+    let archive = Status {
+        archived: true,
+        writer: false,
+        ..writer()
+    };
+    view.access(archive.clone());
+    view.access(archive.clone());
+    // The daemon kept Follow(A) until receiving the replacement Read.
+    assert!(matches!(
+        view.update(page("changed older")),
+        Some(Operation::Status {})
+    ));
+    assert!(view.page.is_none());
+    assert!(view.busy());
+    assert!(view.update(page("latest in archive")).is_none());
+    assert!(
+        matches!(view.access(archive), Some(Operation::Follow { cursor, before: None, .. }) if cursor == "latest in archive")
+    );
 }
