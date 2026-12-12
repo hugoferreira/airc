@@ -63,6 +63,11 @@ struct Seat {
     issuer: PublicKey,
 }
 
+fn live_until(at: u64, login: u64, admission: u64) -> Option<u64> {
+    let deadline = login.min(admission);
+    (at < deadline).then_some(deadline)
+}
+
 fn origin_ok(origin: &str) -> bool {
     origin.len() <= 512
         && url::Url::parse(origin)
@@ -122,7 +127,8 @@ impl Core {
             return None;
         }
         let (generation, end) = held.effective_admission(&mut self.node, &l.helper)?;
-        if generation != l.grant || at >= end {
+        let expires_ms = live_until(at, l.expires_ms, end)?;
+        if generation != l.grant {
             return None;
         }
         self.node.require_not_deleted(&l.group).ok()?;
@@ -144,11 +150,10 @@ impl Core {
                 return None;
             }
         }
-        let members = self.node.members(&l.group).ok()?;
-        let role = members
-            .get(&l.helper)?
-            .role
-            .min(members.get(&l.issuer)?.role);
+        let role = self
+            .node
+            .member_role(&l.group, &l.helper)?
+            .min(self.node.member_role(&l.group, &l.issuer)?);
         Some(Status {
             group: text::channel(&l.group),
             identity: text::identity(&l.helper),
@@ -156,7 +161,7 @@ impl Core {
             writer: l.writer && l.guest.is_none() && !archived && role >= Role::Writer,
             archived,
             guest: l.guest.is_some(),
-            expires_ms: end.min(l.expires_ms),
+            expires_ms,
         })
     }
 }
@@ -188,7 +193,7 @@ impl Shared {
         core.web.offers.retain(|group, o| {
             o.issuer == self.main
                 && core.node.require_lifecycle_writable(group).is_ok()
-                && core.node.has_member(group, &o.issuer)
+                && core.node.member_role(group, &o.issuer).is_some()
         });
         let removed = old != (core.web.logins.len(), core.web.offers.len());
         if removed {
@@ -242,12 +247,10 @@ impl Shared {
                     return Err(refused());
                 }
                 let expires_ms = end.min(at.saturating_add(ttl_ms.unwrap_or(u64::MAX)));
-                let members = node.members(&group).map_err(node_error)?;
-                let writer = members
-                    .get(&helper)
+                let writer = node
+                    .member_role(&group, &helper)
                     .ok_or_else(refused)?
-                    .role
-                    .min(members.get(&self.main).ok_or_else(refused)?.role)
+                    .min(node.member_role(&group, &self.main).ok_or_else(refused)?)
                     >= Role::Writer;
                 let id = idem(None)?.0;
                 if core.web.logins.contains_key(&id) || core.web.seats.contains_key(&id) {
@@ -299,7 +302,7 @@ impl Shared {
                     .map_err(node_error)?;
                 if !origin_ok(&origin)
                     || ttl_ms == 0
-                    || !core.node.has_member(&group, &self.main)
+                    || core.node.member_role(&group, &self.main).is_none()
                     || (core.web.offers.len() >= 16 && !core.web.offers.contains_key(&group))
                 {
                     return Err(refused());
@@ -348,6 +351,16 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expiry_is_exclusive_and_renewal_cannot_extend_a_login() {
+        for (login, admission) in [(100, 100), (100, 200), (200, 100)] {
+            assert_eq!(live_until(99, login, admission), Some(100));
+            for at in [100, 101] {
+                assert_eq!(live_until(at, login, admission), None);
+            }
+        }
+    }
+
     #[test]
     fn only_exact_canonical_https_origins() {
         assert!(origin_ok("https://test.example:444"));

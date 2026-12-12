@@ -99,6 +99,22 @@ fn browser_writer_and_guest_use_distinct_epochs_and_fixed_deadlines() {
     let mut peer = Party::new("web-peer");
     peer.start();
     invite_writer(&issuer, &peer, &group);
+    let contact = text(&peer.json(&["daemon", "status"]), "contact");
+    let direct = text(
+        &issuer.json(&["message", "dm", &contact, "private"]),
+        "channel",
+    );
+    assert_eq!(
+        issuer.error(&[
+            "web",
+            "offer",
+            &direct,
+            "--origin",
+            ORIGIN,
+            "--allow-anonymous"
+        ]),
+        ("web_refused".into(), 1)
+    );
     let helper = text(&issuer.json(&["sub", "create", &group]), "identity");
     let old = text(
         &issuer.json(&["message", "send", &group, "earlier chat"]),
@@ -155,6 +171,17 @@ fn browser_writer_and_guest_use_distinct_epochs_and_fixed_deadlines() {
             .iter()
             .any(|m| m["author"] == helper && m["text"] == "after grant")
     });
+    issuer.json(&["message", "edit", &group, &old, "revised chat"]);
+    assert_eq!(
+        writer.page().messages[1].reply.as_ref().unwrap().1,
+        "revised chat"
+    );
+    assert_eq!(guest.page().cursor, page.cursor);
+    issuer.json(&["message", "retract", &group, &old]);
+    let visible = writer.page();
+    assert_eq!(visible.messages.len(), 1);
+    assert!(visible.messages[0].reply.is_none());
+    assert_eq!(guest.page().cursor, page.cursor);
     issuer.json(&["web", "revoke", &text(&registration, "id")]);
     writer.closed();
     issuer.stop();
@@ -212,4 +239,269 @@ fn browser_idle_tabs_expire_together_and_a_proof_does_not_cross_connections() {
     second.closed();
     assert!(airc_api::text::now_ms() >= status.expires_ms);
     issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
+}
+
+#[tokio::test]
+#[ignore = "child process for the guest admission crash test"]
+async fn guest_crash_daemon() {
+    let Ok(event) = std::env::var("AIRC_WEB_CRASH") else {
+        return;
+    };
+    crate::common::crash::stop_on(event);
+    let port = std::env::var("AIRC_WEB_PORT").unwrap().parse().unwrap();
+    let paths = airc_state::Paths::at(std::env::var_os("AIRC_WEB_STATE").unwrap());
+    airc_daemon::run_with_browser(
+        airc_daemon::Options {
+            paths,
+            relays: airc_net::Relays::Disabled,
+            direct: true,
+            require_hybrid: false,
+            require_peer_auth: false,
+            share_known_peers: false,
+            discover_lan: false,
+            dns_discovery: None,
+            passphrase: None,
+            loopback: true,
+            advertise_name: false,
+            restored: false,
+            program_check: None,
+        },
+        Some((port, ORIGIN.to_owned())),
+        || eprintln!("airc: daemon running for guest recovery"),
+    )
+    .await
+    .unwrap();
+    panic!("missing crash boundary");
+}
+
+#[test]
+fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
+    for event in [
+        "web_seat_pending",
+        "web_helper_staged",
+        "web_grant_committing",
+        "web_grant_committed",
+    ] {
+        let mut issuer = Party::new("guest-recovery");
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--ignored",
+                "--nocapture",
+                "--exact",
+                "cases::web::guest_crash_daemon",
+            ])
+            .env("AIRC_WEB_STATE", &issuer.dir)
+            .env("AIRC_WEB_PORT", port.to_string())
+            .env("AIRC_WEB_CRASH", event);
+        issuer.start_daemon_command(child);
+        let group = text(
+            &issuer.json(&["channel", "create", "guest-recovery"]),
+            "channel",
+        );
+        issuer.json(&[
+            "web",
+            "offer",
+            &group,
+            "--origin",
+            ORIGIN,
+            "--allow-anonymous",
+        ]);
+        let (mut b, offers) = Browser::open(port);
+        b.send(Op::Guest { id: offers[0].id });
+        let Event::Challenge(c) = b.next() else {
+            panic!()
+        };
+        let token = Token::generate(c.id).unwrap();
+        b.send(Op::Proof {
+            key: Some(token.public().unwrap()),
+            signature: token.prove(ORIGIN, &c).unwrap(),
+        });
+        b.closed();
+        assert_eq!(
+            issuer.daemon_exit().code(),
+            Some(crate::common::crash::STOPPED)
+        );
+        let port = start(&mut issuer);
+        let committed = event == "web_grant_committed";
+        assert_eq!(
+            issuer.json(&["sub", "list"])["subs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            usize::from(committed)
+        );
+        let (mut reconnect, _) = Browser::open(port);
+        reconnect.send(Op::Login { id: token.id });
+        let Event::Challenge(fresh) = reconnect.next() else {
+            panic!()
+        };
+        reconnect.send(Op::Proof {
+            key: None,
+            signature: token.prove(ORIGIN, &fresh).unwrap(),
+        });
+        if committed {
+            let Event::Status(status) = reconnect.next() else {
+                panic!()
+            };
+            assert!(status.guest && !status.writer);
+            assert_eq!(
+                issuer.error(&["web", "issue", &status.identity, "--origin", ORIGIN]),
+                ("web_refused".into(), 1)
+            );
+        } else {
+            reconnect.closed();
+        }
+        issuer.json(&["web", "withdraw", &group]);
+        issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
+    }
+}
+
+#[test]
+fn browser_capacity_survives_turnover_and_restart() {
+    let mut issuer = Party::new("browser-capacity");
+    let mut port = start(&mut issuer);
+    let group = text(
+        &issuer.json(&["channel", "create", "capacity", "--max-subs", "8"]),
+        "channel",
+    );
+    let offer = [
+        "web",
+        "offer",
+        &group,
+        "--origin",
+        ORIGIN,
+        "--allow-anonymous",
+    ];
+    for _ in 0..2 {
+        issuer.json(&offer);
+        for _ in 0..4 {
+            let (mut guest, offers) = Browser::open(port);
+            guest.authenticate(None, Op::Guest { id: offers[0].id });
+            guest.send(Op::Logout {});
+            guest.closed();
+        }
+        assert_eq!(
+            issuer.json(&["sub", "list"])["subs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+        expect_full(port);
+        issuer.json(&["web", "withdraw", &group]);
+        issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
+        issuer.stop();
+        port = start(&mut issuer);
+    }
+    issuer.json(&offer);
+    expect_full(port);
+    assert_eq!(issuer.json(&["sub", "list"])["subs"], serde_json::json!([]));
+}
+
+fn expect_full(port: u16) {
+    let (mut guest, offers) = Browser::open(port);
+    guest.send(Op::Guest { id: offers[0].id });
+    let Event::Challenge(c) = guest.next() else {
+        panic!()
+    };
+    let token = Token::generate(c.id).unwrap();
+    guest.send(Op::Proof {
+        key: Some(token.public().unwrap()),
+        signature: token.prove(ORIGIN, &c).unwrap(),
+    });
+    guest.closed();
+}
+
+#[test]
+fn browser_archive_refreshes_regular_history_and_deletion_retires_it() {
+    let mut issuer = Party::new("browser-close");
+    let port = start(&mut issuer);
+    let group = text(&issuer.json(&["channel", "create", "closing"]), "channel");
+    let helper = text(&issuer.json(&["sub", "create", &group]), "identity");
+    let registration = issuer.json(&["web", "issue", &helper, "--origin", ORIGIN]);
+    issuer.json(&[
+        "web",
+        "offer",
+        &group,
+        "--origin",
+        ORIGIN,
+        "--allow-anonymous",
+    ]);
+    let (mut guest, offers) = Browser::open(port);
+    let (guest_token, _) = guest.authenticate(None, Op::Guest { id: offers[0].id });
+    issuer.json(&["message", "send", &group, "included"]);
+    for action in ["archive", "delete"] {
+        let draft = issuer.dir.join(format!("{action}.json"));
+        let proof = issuer.dir.join(format!("{action}.proof"));
+        let (draft, proof) = (draft.to_str().unwrap(), proof.to_str().unwrap());
+        issuer.json(&["channel", action, &group, "--out", draft]);
+        issuer.stop();
+        issuer.json(&[
+            "channel",
+            "lifecycle-approve",
+            action,
+            "--draft",
+            draft,
+            "--confirm",
+            &group,
+            "--complete",
+            "--to",
+            proof,
+        ]);
+        let port = start(&mut issuer);
+        let (mut writer, _) = Browser::open(port);
+        let token = Token::parse(&text(&registration, "token")).unwrap();
+        let login = Op::Login { id: token.id };
+        let (_, status) = writer.authenticate(Some(token), login);
+        assert_eq!(status.archived, action == "delete");
+        let mut guest = if action == "archive" {
+            let (mut guest, _) = Browser::open(port);
+            let token = Token::parse(&guest_token.export()).unwrap();
+            let login = Op::Login { id: token.id };
+            guest.authenticate(Some(token), login);
+            issuer.json(&["message", "send", &group, "excluded"]);
+            assert_eq!(writer.page().messages.len(), 2);
+            Some(guest)
+        } else {
+            None
+        };
+        issuer.json(&[
+            "channel",
+            action,
+            &group,
+            "--proof",
+            proof,
+            "--confirm",
+            &group,
+        ]);
+        if let Some(guest) = guest.as_mut() {
+            guest.closed();
+            let Event::Status(status) = writer.next() else {
+                panic!()
+            };
+            assert!(status.archived && !status.writer);
+            let page = writer.page();
+            assert_eq!(page.messages.len(), 1);
+            assert_eq!(page.messages[0].text, "included");
+            writer.send(Op::Send {
+                text: "refused".into(),
+                idem: [22; 16],
+                reply: None,
+                sub: None,
+            });
+            assert!(matches!(writer.next(), Event::Refused));
+        } else {
+            writer.closed();
+            assert_eq!(
+                issuer.json(&["web", "list"])["entries"],
+                serde_json::json!([])
+            );
+        }
+    }
 }

@@ -2,30 +2,17 @@
 
 use std::process::Command;
 
+use crate::common::crash::{STOPPED, stop_on};
 use airc_daemon::{Options, run};
 use airc_net::Relays;
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
-use tracing_subscriber::registry::Registry;
 
 use super::*;
 
 const STOP_AT: &str = "AIRC_TEST_COMPACT_CRASH_AT";
 const ISSUER_DIR: &str = "AIRC_TEST_COMPACT_ISSUER_DIR";
 const RELAY_URL: &str = "AIRC_TEST_COMPACT_RELAY";
-const STOPPED: i32 = 86;
 const COMMITTING: &str = "compact_grant_committing";
 const COMMITTED: &str = "compact_grant_committed";
-
-struct StopOn(String);
-
-impl Layer<Registry> for StopOn {
-    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, Registry>) {
-        if event.metadata().name() == self.0 {
-            // Skip the normal daemon shutdown and every Rust destructor.
-            std::process::exit(STOPPED);
-        }
-    }
-}
 
 #[tokio::test]
 #[ignore = "launched by the compact grant recovery tests"]
@@ -37,7 +24,7 @@ async fn issuer_stops_at_the_requested_journal_boundary() {
     let paths = Paths::at(std::env::var_os(ISSUER_DIR).unwrap());
     let relay = std::env::var(RELAY_URL).ok();
     let direct = relay.is_none();
-    tracing::subscriber::set_global_default(Registry::default().with(StopOn(event))).unwrap();
+    stop_on(event);
     run(
         Options {
             paths,

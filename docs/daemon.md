@@ -461,7 +461,9 @@ send supersedes a pending follow. Each response is at most 256 KiB.
 A guest receives a fresh reader with history from grant. Each offer
 allows four seats and the daemon allows eight, with eight grants per
 rolling hour. Revocation and expiry stop access independently of signed
-removal. A failed removal keeps the seat occupied for retry. A journal
+removal. A failed removal keeps the seat occupied for retry. Direct channels cannot
+be offered. Archive retires guest access and restricts regular reads to
+the verified archive. Deletion retires all registrations for the group. A journal
 write failure stops the daemon.
 
 ## Running

@@ -20,6 +20,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::process::Child;
 
+pub mod crash;
 pub mod process;
 pub use process::command_output;
 

@@ -280,6 +280,15 @@ admission, a native peer observing helper authorship, filtered history and
 previews, guest write refusal, restart, revocation, two idle tabs, origin
 refusal, proof replay on another connection and declared restore.
 
+The same process tests stop the issuer after seat reservation, after
+encrypted staging, just before the grant transaction and just after it.
+Only the committed login survives a restart. Other cases exercise
+the four-seat limit, the eight-grant rolling limit across two restarts,
+direct-channel offer refusal, edited and retracted previews, an unchanged
+guest cursor for inaccessible changes, a signed archive across a live
+session and deletion. Daemon unit tests use explicit millisecond values
+for the effective deadline before, at and after expiry.
+
 The shared codec tests cover malformed tokens, both proof purposes, changed
 fields and refusal of unknown operations and identity overrides. Run
 `cargo test -p airc-web`. The remaining checks follow.

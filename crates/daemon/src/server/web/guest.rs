@@ -94,6 +94,7 @@ impl Shared {
             },
         );
         self.commit_web(&mut core)?;
+        tracing::debug!(name: "web_seat_pending", "reserved a guest seat");
         // An empty chain cannot pass startup's sub-delegation check.
         core.store.put(
             &self.paths,
@@ -108,6 +109,7 @@ impl Shared {
         if Instant::now() >= deadline {
             return Err(refused());
         }
+        tracing::debug!(name: "web_helper_staged", "staged a guest helper");
         let at = now();
         let admission = SubIdentityAdmission {
             secret,
@@ -136,6 +138,7 @@ impl Shared {
             self.fail_journal(&mut core);
             return Err(compact::journal_unavailable());
         }
+        tracing::debug!(name: "web_grant_committing", "committing a guest grant");
         core.web.grants.retain(|t| at.saturating_sub(*t) < HOUR);
         core.web.grants.push(at);
         core.web.logins.insert(
@@ -153,7 +156,9 @@ impl Shared {
             },
         );
         core.signing_due = true;
-        self.commit_web(&mut core)
+        self.commit_web(&mut core)?;
+        tracing::debug!(name: "web_grant_committed", "committed a guest grant");
+        Ok(())
     }
 
     pub(super) fn reconcile_guests(&self, core: &mut Core) -> Result<bool, api::Error> {
