@@ -14,6 +14,7 @@ use airc_api::{
 
 use crate::{activity::Filter, attachment, participant, people, previews};
 
+use crate::reference::local;
 mod mutes;
 pub(crate) use mutes::MuteChanges;
 
@@ -117,6 +118,7 @@ pub(crate) struct ThreadKey {
 /// What a worker re-reads on its own while the window shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Watch {
+    Sources(u64, local::Keys),
     Workspace,
     Group(String),
     References(Arc<References>),
@@ -137,6 +139,7 @@ pub(crate) enum Watch {
 /// One watched view: a worker holds at most one watch per slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Slot {
+    Sources,
     Workspace,
     Group,
     References,
@@ -158,6 +161,7 @@ pub(crate) struct AvatarRequest {
 }
 
 pub(crate) enum Query {
+    LoadSource(u64, local::Key),
     /// The window detached from this daemon.
     Stop,
     /// Starts, replaces, or (with `None`) ends the watch in a slot. A new
@@ -226,6 +230,8 @@ pub(crate) enum WriteResult {
 }
 
 pub(crate) enum Event {
+    Sources(u64, local::Keys, Result<local::Answers, Error>),
+    LoadedSource(u64, local::Key, bool),
     DaemonConnectionChanged,
     Workspace(Box<Result<Workspace, Error>>),
     References(Arc<References>, Result<BTreeMap<String, String>, Error>),
@@ -410,6 +416,7 @@ fn watch_changes(
 /// The last answer of a watch, kept to tell whether the next one changed.
 #[derive(Clone, PartialEq)]
 enum Answer {
+    Sources(local::Answers),
     Workspace(Box<Workspace>),
     Group(Group),
     References(BTreeMap<String, String>),
@@ -428,6 +435,7 @@ impl Watch {
         connection.call(|client| {
             Ok(match self {
                 Self::Workspace => Answer::Workspace(Box::new(workspace(client)?)),
+                Self::Sources(_, keys) => Answer::Sources(local::read(client, keys)),
                 Self::References(keys) => Answer::References(keys.names(client)?),
                 Self::Group(channel) => Answer::Group(group(client, channel)?),
                 Self::Page(key) => Answer::Page(page(client, key)?),
@@ -490,6 +498,9 @@ impl Watch {
         }
         match self {
             Self::Workspace => Event::Workspace(Box::new(take!(Workspace).map(|w| *w))),
+            Self::Sources(generation, keys) => {
+                Event::Sources(*generation, keys.clone(), take!(Sources))
+            }
             Self::References(keys) => Event::References(keys.clone(), take!(References)),
             Self::Group(channel) => Event::Group(channel.clone(), take!(Group)),
             Self::Page(key) => Event::Page(key.clone(), take!(Page)),
@@ -795,6 +806,10 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
             }),
         ),
         Query::IgnoreOwners => Event::IgnoreOwners(connection.call(lists::owners)),
+        Query::LoadSource(generation, key) => {
+            let success = connection.call(|c| key.fetch(c)).is_ok();
+            Event::LoadedSource(generation, key, success)
+        }
         Query::Original(serial, key) => {
             let result = connection.call(|c| {
                 c.call_as(&Request::MessageFetch {
@@ -996,7 +1011,7 @@ fn first_unread(
     }
 }
 
-fn context(
+pub(crate) fn context(
     client: &mut Client,
     channel: &str,
     message: &str,

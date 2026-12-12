@@ -65,6 +65,7 @@ pub struct Chat {
     workspace_poll: Poll,
     group_poll: Poll,
     reference_poll: Poll,
+    source_poll: Poll,
     page_poll: Poll,
     detail_poll: Poll,
     lookup_serial: u64,
@@ -273,6 +274,7 @@ impl Chat {
             workspace_poll: Poll::default(),
             group_poll: Poll::default(),
             reference_poll: Poll::default(),
+            source_poll: Poll::default(),
             page_poll: Poll::default(),
             detail_poll: Poll::default(),
             lookup_serial: 0,
@@ -293,6 +295,9 @@ impl Chat {
             return;
         }
         self.visible = visible;
+        if !visible {
+            crate::reference::local::clear(&self.ctx);
+        }
         if let Some(worker) = &self.worker {
             for sender in [&worker.commands, &worker.lookups] {
                 let _ = sender.send(Query::Visible(visible));
@@ -336,6 +341,7 @@ impl Chat {
             }
         }
         self.app.previews.viewer(ctx);
+        crate::forge::preview::poll(ctx);
         self.update_question(ctx);
         theme::pointer(ctx);
         if let Some(worker) = &self.worker {

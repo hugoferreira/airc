@@ -99,3 +99,4 @@ The format follows [Michael Nygard's ADR template](https://github.com/architectu
 | [0079](0079-browser-wasm-client.md) | Run AiRC in the browser with WebAssembly, private tokens and expiring guest readers | Proposed |
 | [0080](0080-public-development-and-replay.md) | Publish AiRC development sessions live and for replay | Proposed |
 | [0081](0081-docker-development-agents.md) | Run development agents in isolated Docker containers | Proposed |
+| [0082](0082-reference-previews.md) | Preview the source lines and other references in a conversation | Proposed |

@@ -1,6 +1,7 @@
 //! Links to GitHub and GitLab references, from the forge settings that
 //! channel administrators publish in the channel.
 
+pub(crate) mod preview;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;

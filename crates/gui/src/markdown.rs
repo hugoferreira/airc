@@ -31,6 +31,7 @@ pub(crate) struct Link {
     /// For a forge reference, what it names. Its label then starts with
     /// [`FORGE_ICON_SPACE`], where the icon goes.
     pub forge: Option<crate::forge::Kind>,
+    pub preview: Option<Box<crate::forge::preview::Target>>,
 }
 
 /// The space laid out for an icon painted over the text: two no-break
@@ -516,6 +517,7 @@ impl<'a> Renderer<'a> {
                 if offset < self.job.text.len() {
                     self.targets.push(Link {
                         label: offset..self.job.text.len(),
+                        preview: self.forge.and_then(|f| f.preview(&url)).map(Box::new),
                         url: url.to_string(),
                         forge: None,
                     });
@@ -681,12 +683,25 @@ impl<'a> Renderer<'a> {
     fn inline_code(&mut self, text: &str) {
         use crate::forge::Kind;
 
-        // Only a whole commit or file reference. Keep commands and link labels literal.
+        // A task report may put the commit label inside the backticks.
+        // Keep commands, arbitrary snippets and explicit link labels literal.
         if self.links.is_empty()
             && let Some(found) = self.forge.and_then(|forge| forge.first(text))
-            && found.range == (0..text.len())
+            && found.range.end == text.len()
             && matches!(found.kind, Kind::Commit | Kind::File)
         {
+            let prefix = &text[..found.range.start];
+            if !prefix.is_empty() {
+                let label = prefix.trim_end();
+                if found.kind != Kind::Commit
+                    || !(label.eq_ignore_ascii_case("commit")
+                        || label.eq_ignore_ascii_case("local commit"))
+                {
+                    return self.write_code(text);
+                }
+                self.write_code(label);
+                self.write(&prefix[label.len()..], self.style());
+            }
             self.write_reference(text, found, &self.code_style());
         } else {
             self.write_code(text);
@@ -859,6 +874,7 @@ impl<'a> Renderer<'a> {
             self.targets.push(link);
             link = Link {
                 label: start..end,
+                preview: self.forge.and_then(|f| f.preview(&url)).map(Box::new),
                 url,
                 forge: None,
             };
@@ -934,6 +950,7 @@ impl<'a> Renderer<'a> {
         }
         Link {
             label: offset..self.job.text.len(),
+            preview: self.forge.and_then(|f| f.preview(&url)).map(Box::new),
             url,
             forge,
         }
@@ -950,6 +967,11 @@ impl<'a> Renderer<'a> {
                 TextFormat {
                     color: theme::on_selected(),
                     background: theme::selected_fill(),
+                    // Reserve the end caps in the layout so adjacent punctuation
+                    // stays clear, even when the name wraps onto another line.
+                    background_margin: self.typography.mention_margin(style.font_id.size),
+                    background_corner_radius: egui::CornerRadius::same(style.font_id.size as u8),
+                    expand_bg: 0.0,
                     ..style.clone()
                 },
             );
@@ -1447,8 +1469,9 @@ Another list:
         })
         .unwrap();
         let source = "Trace proof receipt from `765d0114`. `git show 765d0114` `765d0114.` \
+            `Commit 7eca0f50d` `local commit 7eca0f50d --amend` `commit src/lib.rs:9` \
             `12345678` `https://example.org` `src/lib.rs:9` `cat src/lib.rs:9` \
-            [`765d0114` and `src/lib.rs:9`](https://explicit.test)";
+            [`local commit e59783e50` and `src/lib.rs:9`](https://explicit.test)";
         for setting in [None, Some(&forge)] {
             let layout = layout_message(
                 &ctx,
@@ -1465,9 +1488,17 @@ Another list:
             let (explicit, inferred) = text.links.split_last().unwrap();
             assert_eq!(explicit.url, "https://explicit.test");
             if setting.is_some() {
-                let [commit, file] = inferred else {
-                    panic!("expected a commit and a file link")
+                let [commit, labeled, file] = inferred else {
+                    panic!("expected two commits and a file link")
                 };
+                assert_eq!(
+                    labeled.url,
+                    "https://github.com/hugoferreira/airc/commit/7eca0f50d"
+                );
+                assert_eq!(
+                    &text.job.text[labeled.label.clone()],
+                    format!("{FORGE_ICON_SPACE}7eca0f50d")
+                );
                 assert_eq!(file.forge, Some(crate::forge::Kind::File));
                 assert_eq!(
                     file.url,
@@ -1621,6 +1652,25 @@ Another list:
         assert_eq!(found("https://a.test/!/"), Some("https://a.test/!/"));
         // A host that is not one is no address.
         assert_eq!(found("https://a..test"), None);
+    }
+
+    #[test]
+    fn a_wrapped_mention_keeps_its_text_and_line_spacing() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let typography = Typography::default();
+            let name = "@Surprised Pascal";
+            let (job, _) = layout_addressed(name, 100.0, &typography, &[name.to_owned()]);
+            let format = &job.sections[0].format;
+            assert_ne!(format.background_corner_radius, egui::CornerRadius::ZERO);
+            assert!(format.background_margin.left > 0 && format.background_margin.right > 0);
+            let galley = ui.painter().layout_job(job);
+            assert_eq!(galley.text(), name);
+            assert_eq!(galley.rows.len(), 2);
+            assert!((galley.size().y - 2.0 * typography.leading()).abs() <= 1.0);
+        });
+        output.textures_delta.clear();
     }
 
     #[test]

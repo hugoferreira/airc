@@ -162,9 +162,9 @@ impl Quote {
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Link, true, "Open the forwarded message")
         });
+        crate::reference::local::preview(&response, channel, message, false);
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("Open the forwarded message")
             .clicked()
             .then(|| Action::Original {
                 channel: channel.clone(),

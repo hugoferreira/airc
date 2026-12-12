@@ -34,6 +34,7 @@ mod picker;
 pub mod preferences;
 mod previews;
 mod profile;
+mod reference;
 mod service;
 pub mod settings;
 mod settings_window;

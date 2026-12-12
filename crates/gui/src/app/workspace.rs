@@ -27,6 +27,8 @@ impl Chat {
         if self.app.stream == stream {
             return;
         }
+        crate::reference::local::clear(&self.ctx);
+        self.source_poll.invalidate();
         let same_group = stream
             .as_ref()
             .is_some_and(|stream| self.app.in_channel(&stream.channel));
@@ -269,7 +271,24 @@ impl Chat {
                     people.faces.insert(card.identity.clone(), face.clone());
                 }
             }
+            people.group = self.app.stream.as_ref().map(|s| s.channel.clone());
+            people.paths = group
+                .subchannels
+                .iter()
+                .map(|s| (s.id.clone(), s.path.as_ref().unwrap_or(&s.name).clone()))
+                .collect();
+            people.roles = group
+                .members
+                .iter()
+                .map(|m| (m.identity.clone(), crate::theme::role(m.role)))
+                .collect();
             people.glances = participant::glances(&group.cards);
+            for member in &group.members {
+                if member.identity != member.owner {
+                    let glance = people.glances.entry(member.identity.clone()).or_default();
+                    glance.owner.get_or_insert_with(|| member.owner.clone());
+                }
+            }
             for status in &group.statuses {
                 people
                     .statuses
@@ -277,6 +296,11 @@ impl Chat {
             }
         }
         if let Some(workspace) = &self.app.workspace {
+            people.channels = workspace
+                .channels
+                .iter()
+                .map(|c| (c.channel.clone(), crate::panels::title(c)))
+                .collect();
             let me = &workspace.identity.identity;
             people.me = Some(me.clone());
             if let Some((_, face)) = &self.app.own_face {

@@ -43,6 +43,7 @@ enum Content {
 struct Text {
     galley: Arc<Galley>,
     links: Vec<(Rect, markdown::Link)>,
+    people: Vec<(Rect, String)>,
     /// The space before each forge reference and the icon painted there.
     icons: Vec<(Rect, Icon)>,
     /// The space of each checklist mark and the state painted there.
@@ -162,7 +163,11 @@ impl BodyLayout {
         typography: &Typography,
         layout: RowLayout<'_>,
         text_width: f32,
+        mention: Option<&super::mention::Mention>,
     ) -> Self {
+        let message = mention
+            .and_then(super::mention::Mention::source)
+            .unwrap_or(message);
         let kind = Kind::of(message);
         let fence_width = if layout.docked_thread {
             text_width
@@ -170,6 +175,11 @@ impl BodyLayout {
             layout.fence_width
         };
         let (presentation, mut body) = kind.present(message, names);
+        if kind == Kind::Mention
+            && let Some(mention) = mention
+        {
+            body = mention.fallback().into();
+        }
         if message.ignored {
             body = if body.is_empty() {
                 "Ignored message".into()
@@ -220,7 +230,8 @@ impl BodyLayout {
                 layout.max_fence_height,
                 typography,
                 syntax::Plan::default(),
-            );
+            )
+            .with_people(message, names);
         }
         let content = if markdown {
             markdown::layout_message(
@@ -268,6 +279,46 @@ impl BodyLayout {
             typography,
             content.syntax,
         )
+        .with_people(message, names)
+    }
+
+    fn with_people(mut self, message: &Message, names: &HashMap<String, String>) -> Self {
+        if message.mentions.is_empty() {
+            return self;
+        }
+        let resolve = |text: &mut Text| {
+            let galley = &text.galley;
+            for section in &galley.job.sections {
+                if section.format.background != theme::selected_fill() {
+                    continue;
+                }
+                let range = section.byte_range.start.0..section.byte_range.end.0;
+                let Some(name) = galley.text()[range.clone()].strip_prefix('@') else {
+                    continue;
+                };
+                let mut ids = message
+                    .mentions
+                    .iter()
+                    .filter(|id| names.get(*id).is_some_and(|n| n == name));
+                if let Some(id) = ids.next()
+                    && ids.next().is_none()
+                {
+                    text.people.extend(
+                        label_rects(galley, range)
+                            .into_iter()
+                            .map(|area| (area, id.clone())),
+                    );
+                }
+            }
+        };
+        for part in &mut self.parts {
+            match &mut part.content {
+                Content::Text(text) => resolve(text),
+                Content::Table(table) => table.each_cell(resolve),
+                _ => {}
+            }
+        }
+        self
     }
 
     fn measure(
@@ -326,6 +377,10 @@ impl BodyLayout {
             };
         }
         self.height = height;
+    }
+
+    pub(super) fn needs_fit(&self, height: f32) -> bool {
+        self.max_fence_height != height
     }
 
     pub(super) fn fit_fences(&mut self, max_fence_height: f32) -> f32 {
@@ -536,6 +591,7 @@ impl Text {
             .collect();
         Self {
             links: link_rects(&galley, text.links),
+            people: Vec::new(),
             icons,
             checks,
             galley,
@@ -575,10 +631,21 @@ impl Text {
             let center = pos2(area.right() - size / 2.0, area.center().y);
             checklist::paint(ui.painter(), center, size, *state);
         }
+        for (index, (area, who)) in self.people.iter().enumerate() {
+            let response = ui.interact(
+                area.translate(anchor.to_vec2()),
+                id.with(("mention", index, who)),
+                egui::Sense::click(),
+            );
+            crate::reference::hover(&response, 280., |ui| {
+                let people = crate::people::People::get(ui.ctx());
+                crate::participant::glance(ui, who, people.names.get(who).map(String::as_str));
+            });
+        }
         for (index, (area, link)) in self.links.iter().enumerate() {
             let response = ui.interact(
                 area.translate(anchor.to_vec2()),
-                id.with(("link", index)),
+                id.with(("link", index, &link.url)),
                 egui::Sense::click(),
             );
             link_response(ui, response, link);
@@ -784,7 +851,9 @@ fn link_response(ui: &Ui, response: egui::Response, link: &markdown::Link) {
     let opens = link.opens();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, opens, &url));
     if opens {
-        if link.forge == Some(crate::forge::Kind::Commit)
+        if let Some(target) = &link.preview {
+            target.hover(&response, &link.url);
+        } else if link.forge == Some(crate::forge::Kind::Commit)
             && let Some((_, hash)) = link.url.rsplit_once('/')
         {
             response.context_menu(|ui| {
@@ -794,9 +863,11 @@ fn link_response(ui: &Ui, response: egui::Response, link: &markdown::Link) {
                 }
             });
         }
+        if link.preview.is_none() {
+            response.clone().on_hover_text(format!("Open {url}"));
+        }
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!("Open {url}"))
             .clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(&link.url));
@@ -866,16 +937,22 @@ fn link_rects(
     galley: &Galley,
     links: Vec<crate::markdown::Link>,
 ) -> Vec<(Rect, crate::markdown::Link)> {
+    links
+        .into_iter()
+        .flat_map(|link| {
+            label_rects(galley, link.label.clone())
+                .into_iter()
+                .map(move |rect| (rect, link.clone()))
+        })
+        .collect()
+}
+
+fn label_rects(galley: &Galley, range: std::ops::Range<usize>) -> Vec<Rect> {
     use egui::text::CCursor;
-    let text = galley.text();
     let mut areas = Vec::new();
-    for link in links {
-        let Some(before) = text.get(..link.label.start) else {
-            continue;
-        };
-        let Some(label) = text.get(link.label.clone()) else {
-            continue;
-        };
+    let text = galley.text();
+    if let Some(label) = text.get(range.clone()) {
+        let before = &text[..range.start];
         let first = before.chars().count();
         let mut line: Option<Rect> = None;
         for index in first..first + label.chars().count() {
@@ -893,13 +970,13 @@ fn link_rects(
                 Some(area) if area.top() == glyph.top() => *area = area.union(glyph),
                 _ => {
                     if let Some(area) = line.replace(glyph) {
-                        areas.push((area, link.clone()));
+                        areas.push(area);
                     }
                 }
             }
         }
         if let Some(area) = line {
-            areas.push((area, link));
+            areas.push(area);
         }
     }
     areas
