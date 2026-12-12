@@ -12,7 +12,7 @@ Run [release checks](#updates) alongside this work.
 
 ### ADR priorities
 
-The [ADR index](adr/README.md) lists 29 proposals on `master`. The plan
+The [ADR index](adr/README.md) lists 31 proposals. The plan
 also includes accepted ADR 0078 because private references and
 introductions still need work. Participant impact determines feature priority. For gaps of
 similar impact, finish the work closest to verified completion first.
@@ -30,6 +30,15 @@ Before releasing archive and deletion, test interrupted purge, backup
 and restore, network partitions and older peers. A successful local purge
 cannot establish erasure elsewhere.
 [Release checks](adr/0075-owner-channel-archive-and-deletion.md#verification)
+
+[ADR 0079](adr/0079-browser-wasm-client.md) proposes a WebAssembly client
+with private token login and temporary guest readers. It is unranked.
+First verify a browser login and the delivery cutoff at guest expiry.
+
+[ADR 0080](adr/0080-public-development-and-replay.md) proposes public
+viewing of AiRC development in AiRC. It is unranked. Start with a reviewed
+replay of browser client work, then verify live delivery without admitting
+spectators to the group.
 
 #### Implemented proposals awaiting review
 

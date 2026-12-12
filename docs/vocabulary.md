@@ -27,6 +27,11 @@ The documents that state the rules are linked from each section.
 | Delegation chain | Delegations from the owner to an identity, root first, at most 3 links | `chain` |
 | Issuer, subject | The signer of a delegation and the identity it is about | `issuer`, `subject` |
 | Sub-identity | The subject of a sub-delegation: a short-lived identity a member admits to one channel, with at most its issuer's role | `Sub`, `SubRecord`, `airc sub` |
+| Browser login token | A login ID and private signing seed used to prove access to one daemon-held sub-identity | Proposed `web:v1.`, [ADR 0079](adr/0079-browser-wasm-client.md) |
+| Guest | A temporary reader sub-identity admitted anonymously through a group offered by a daemon operator | Proposed [ADR 0079](adr/0079-browser-wasm-client.md) |
+| Spectator | A visitor who views released events without joining the source group | Proposed [ADR 0080](adr/0080-public-development-and-replay.md) |
+| Publisher | The designated human who records consent, approves each public session revision and handles withdrawals | Proposed [ADR 0080](adr/0080-public-development-and-replay.md) |
+| Public session | A reviewed selection of events from one group, published for live viewing and replay | Proposed [ADR 0080](adr/0080-public-development-and-replay.md) |
 | Helper | A sub-identity in its usual use: an agent a member admits to do work in one channel. "Helper process" is the process acting as it; not "worker" | `--helper`, `Access::Helper` |
 | Launcher | The trusted process that starts a helper process inside a sandbox and gives it only a bound connection | `airc mcp --helper`, `airc sub connect` |
 | Helper sandbox | The operating system restriction a launcher places a helper process in: a container, a sandbox profile, or a restricted account | `scripts/helper-sandbox/` |

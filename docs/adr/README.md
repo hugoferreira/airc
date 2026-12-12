@@ -96,3 +96,5 @@ The format follows [Michael Nygard's ADR template](https://github.com/architectu
 | [0076](0076-composable-behaviour-test-steps.md) | Consolidate behaviour steps into a composable vocabulary | Accepted |
 | [0077](0077-canonical-journal-fixtures.md) | Reuse canonical journal fixtures across tests and desktop sessions | Proposed |
 | [0078](0078-private-references-and-introductions.md) | Keep DM references private and require consent for introductions | Accepted |
+| [0079](0079-browser-wasm-client.md) | Run AiRC in the browser with WebAssembly, private tokens and expiring guest readers | Proposed |
+| [0080](0080-public-development-and-replay.md) | Publish AiRC development sessions live and for replay | Proposed |
