@@ -543,7 +543,9 @@ fn in_context(ui: &mut Ui, context: Rect) {
     place(ui, bottom, Layout::left_to_right(Align::Center), |ui| {
         compose::attach_button(ui, id, true);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             compose::send_button(ui, id, true);
+            compose::task_button(ui, id, true);
         });
     });
 }

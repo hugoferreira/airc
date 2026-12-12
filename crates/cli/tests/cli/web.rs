@@ -1,4 +1,5 @@
 //! The browser boundary against a running issuer and a separate native peer.
+use crate::cases::crash;
 use crate::common::{Party, invite_writer, text};
 use airc_web::{Event, Offer, Operation as Op, Page, Request, Response, Status, Token};
 use std::net::{TcpListener, TcpStream};
@@ -8,12 +9,16 @@ use tungstenite::{Message, WebSocket, client::IntoClientRequest};
 const ORIGIN: &str = "https://chat.example";
 struct Browser(WebSocket<TcpStream>);
 
-fn start(issuer: &mut Party) -> u16 {
-    let port = TcpListener::bind(("127.0.0.1", 0))
+fn free_port() -> u16 {
+    TcpListener::bind(("127.0.0.1", 0))
         .unwrap()
         .local_addr()
         .unwrap()
-        .port();
+        .port()
+}
+
+fn start(issuer: &mut Party) -> u16 {
+    let port = free_port();
     issuer.start_with(&["--web-port", &port.to_string(), "--web-origin", ORIGIN]);
     port
 }
@@ -243,57 +248,9 @@ fn browser_idle_tabs_expire_together_and_a_proof_does_not_cross_connections() {
     issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
 }
 
-#[tokio::test]
-#[ignore = "child process for the guest admission crash test"]
-async fn guest_crash_daemon() {
-    let Ok(event) = std::env::var("AIRC_WEB_CRASH") else {
-        return;
-    };
-    crate::common::crash::stop_on(event);
-    let port = std::env::var("AIRC_WEB_PORT").unwrap().parse().unwrap();
-    let paths = airc_state::Paths::at(std::env::var_os("AIRC_WEB_STATE").unwrap());
-    airc_daemon::run_with_browser(
-        airc_daemon::Options {
-            paths,
-            relays: airc_net::Relays::Disabled,
-            direct: true,
-            require_hybrid: false,
-            require_peer_auth: false,
-            share_known_peers: false,
-            discover_lan: false,
-            dns_discovery: None,
-            passphrase: None,
-            loopback: true,
-            advertise_name: false,
-            restored: false,
-            program_check: None,
-        },
-        Some((port, ORIGIN.to_owned())),
-        || eprintln!("airc: daemon running for guest recovery"),
-    )
-    .await
-    .unwrap();
-    panic!("missing crash boundary");
-}
-
 fn start_crash_daemon(issuer: &mut Party, event: &str) -> u16 {
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-    child
-        .args([
-            "--ignored",
-            "--nocapture",
-            "--exact",
-            "cases::web::guest_crash_daemon",
-        ])
-        .env("AIRC_WEB_STATE", &issuer.dir)
-        .env("AIRC_WEB_PORT", port.to_string())
-        .env("AIRC_WEB_CRASH", event);
-    issuer.start_daemon_command(child);
+    let port = free_port();
+    crash::start_browser(issuer, event, port, ORIGIN);
     port
 }
 
@@ -326,10 +283,7 @@ fn browser_withdrawal_is_durable_before_failed_key_cleanup() {
     fs::rename(paths.subs(), &saved).unwrap();
     fs::create_dir(paths.subs()).unwrap();
     let _ = issuer.run(&["web", "withdraw", &group]);
-    assert_eq!(
-        issuer.daemon_exit().code(),
-        Some(crate::common::crash::STOPPED)
-    );
+    assert_eq!(issuer.daemon_exit().code(), Some(crash::STOPPED));
     fs::remove_dir(paths.subs()).unwrap();
     fs::rename(saved, paths.subs()).unwrap();
 
@@ -402,10 +356,7 @@ fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
             signature: token.prove(ORIGIN, &c).unwrap(),
         });
         b.closed();
-        assert_eq!(
-            issuer.daemon_exit().code(),
-            Some(crate::common::crash::STOPPED)
-        );
+        assert_eq!(issuer.daemon_exit().code(), Some(crash::STOPPED));
         let port = start(&mut issuer);
         let committed = event == "web_grant_committed";
         assert_eq!(

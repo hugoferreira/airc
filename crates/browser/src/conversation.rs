@@ -1,6 +1,6 @@
 //! Only chat text can enter this view.
 use super::{Rc, RefCell, View};
-use airc_conversation::{Header, INSET, TEXT_LEFT, submit, text_width};
+use airc_conversation::{Header, INSET, TEXT_LEFT, submit, text_width, usable_width};
 use airc_crypto::{Entropy, OsEntropy};
 use airc_web::{Chat, Operation};
 use eframe::egui::{self, Color32, FontId, Frame, Panel, RichText, Ui, pos2, vec2};
@@ -62,7 +62,7 @@ fn row(ui: &mut Ui, chat: &Chat, own: bool, writer: bool) -> bool {
     ui.horizontal_top(|ui| {
         ui.add_space(TEXT_LEFT - ui.spacing().item_spacing.x);
         ui.vertical(|ui| {
-            ui.set_max_width(text_width(width, false));
+            ui.set_max_width(text_width(usable_width(width, false), false));
             if let Some((_, preview)) = &chat.reply {
                 ui.label(
                     RichText::new(format!("↳  {preview}"))

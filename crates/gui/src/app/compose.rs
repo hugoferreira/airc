@@ -9,7 +9,7 @@ use crate::commands::Command;
 use crate::composer;
 use crate::countdown::{self, Countdown};
 use crate::daemon::Query;
-use crate::dialog::Content;
+use crate::dialog::{Content, TaskForm};
 use crate::finder::FinderAction;
 use crate::picker::Pending;
 use crate::settings_window::Pane;
@@ -39,7 +39,15 @@ impl Chat {
         if !self.app.can_write() || self.app.pending_write.is_some() {
             return;
         }
-        let people = self.app.people();
+        let task_channel = self.app.is_group()
+            && destination.stream.sub.is_none()
+            && destination.reply_to.is_none()
+            && self.app.stream.as_ref() == Some(&destination.stream);
+        let people = if matches!(action, composer::Action::NewTask) {
+            self.app.task_people()
+        } else {
+            self.app.people()
+        };
         let group = self.app.group.as_ref();
         // A message written in a source channel goes to its successor.
         let routed = self
@@ -53,6 +61,20 @@ impl Chat {
             return;
         }
         match action {
+            composer::Action::NewTask => {
+                if task_channel
+                    && draft.image.is_none()
+                    && let Some(Ok(target)) = routed
+                {
+                    let form = TaskForm::from_draft(
+                        target.stream.channel,
+                        people,
+                        destination,
+                        draft.text.clone(),
+                    );
+                    self.app.open(Content::Task(form));
+                }
+            }
             composer::Action::PickFile => {
                 draft.focus = true;
                 if self.picking.is_none()

@@ -105,7 +105,14 @@ Preparation creates the private group `airc-development` and follows
 a fresh identity for one day, grants writer access from admission,
 and follows the assigned stream by its stable announcement token.
 Sub-channels share group membership and keys. The MCP probe checks
-identity, group, role, guide, inbox and a stream read. It sends no chat.
+identity, agent card, group, role, guide, inbox and a stream read. It sends no chat.
+
+The launcher publishes a signed agent card in the development group for
+each new identity, including a temporary reviewer. It pairs an adjective
+with a scientist, philosopher or mathematician, such as **Jolly Gödel**.
+It skips names already visible in the group and preserves existing cards
+on restart. `airc-dev status NAME` shows the recorded `display_name`.
+The assignment name and signing identity stay the same.
 
 For another agent, use a distinct assignment name and add
 `--group roadmap --stream code-review` to reuse this group. Add
@@ -129,8 +136,25 @@ python3 -B "$agent" run roadmap --approve codex
 In the owner's desktop open **airc-development → roadmap → open-adrs**.
 Look for the plan and outcome. A successful model exit alone cannot
 establish message delivery. Structured tasks appear on the group stream.
-Only explicit summaries belong in chat. The read-only example neither publishes
-code nor starts unattended turns.
+Use **Show channel details → Tasks → New task…** to create a request.
+Use **Address participants** to select an agent or leave the task open
+to anyone. A chat message does not create a task. Creating a task does
+not start a session. Include the request ID and scope in the handover.
+
+The supervised hosts preapprove the AiRC tools `send`, `react`, `read`, `ack`,
+`progress` and `result` for noninteractive reporting. Both `read` and
+`ack` can advance the agent's cursor. Approval applies per tool in the
+assigned group. It does not restrict calls to a single task ID. The agent
+must verify the assignment, report using the original request ID and
+check the signed result in `tasks`. A chat summary leaves the request open.
+Task creation, cancellation and group administration receive no automatic
+approval from the launcher.
+
+All roles use the [cooperation skill](../../crates/cli/skills/airc-cooperate/SKILL.md#read-the-room)
+to give and interpret reactions. 👀 means seen, 🤔 means thinking and
+👍 signals agreement. Only `ack` or a read with acknowledgement advances
+the stream cursor. A reaction cannot approve a push or close a task.
+The 10% humour setting is a style guideline for casual chat.
 
 The default Codex profile is read-only. It disables apps and web search
 and supplies `read_source` for regular UTF-8 Git blobs at the approved

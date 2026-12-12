@@ -91,7 +91,7 @@ to `0x0003` takes a certified successor.
 
 The suite matches all ten CFRG -04 Appendix B.2 X-Wing vectors and a CIRCL
 1.6.3 fixture, and verifies the RFC 10073 Appendix E signature.
-[Interoperability fixtures](../crates/crypto/tests/fixtures/hybrid/README.md) · [Suite tests](../crates/crypto/tests/hybrid.rs) · [Protocol tests](../crates/proto/tests/hybrid.rs)
+[Interoperability fixtures](../crates/crypto/tests/fixtures/hybrid/README.md) · [Hybrid vectors](../crates/crypto/tests/features/hybrid/vectors.feature) · [Bindings](../crates/crypto/tests/behaviour/vectors.rs) · [Scalar and export tests](../crates/crypto/tests/hybrid.rs) · [Protocol tests](../crates/proto/tests/hybrid.rs)
 
 Per-operation cost, from `cargo test --release -p airc-crypto --test
 suite_costs -- --ignored --nocapture` (600-byte message; Apple M1 Pro,

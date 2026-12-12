@@ -3,12 +3,14 @@
 ## Status
 
 Proposed on 2026-12-10. [`cargo xtask mutate`](../../crates/xtask/AGENTS.md)
-runs patches kept in [CLI](../../crates/cli/tests/mutations),
+runs patches kept in [Crypto](../../crates/crypto/tests/mutations),
+[Keys](../../crates/keys/tests/mutations), [CLI](../../crates/cli/tests/mutations),
 [Daemon](../../crates/daemon/tests/mutations), [Node](../../crates/node/tests/mutations),
 [Protocol](../../crates/proto/tests/mutations), [Runtime](../../crates/runtime/tests/mutations),
 [State](../../crates/state/tests/mutations) and [Store](../../crates/store/tests/mutations).
 The [measured runs](#verification) cover generated mutants in Store and
-Protocol. Scope and frequency remain undecided. No scheduled or CI run exists.
+Protocol. The [workflow](../../.github/workflows/mutations.yml) implements
+the [trigger policy](#when-to-run). Hosted execution remains unverified.
 
 ## Context
 
@@ -76,6 +78,41 @@ of: the tool found an upgrade of the current version that makes a copy,
 which no patch and no reviewer had named as a mutation. Generated
 mutants alone cannot reach `PRAGMA secure_delete`, an `ORDER BY`, or an
 `ON CONFLICT` clause.
+
+### When to run
+
+On pull requests and pushes to master that touch crates, workspace
+manifests, Cargo configuration or the workflow, check that **every**
+rule patch still applies. Run affected patches automatically for
+Store and Protocol, the two measured packages, plus Keys, Crypto and
+Runtime. Keep full Node, Daemon, State and CLI runs available locally
+while their larger suites are timed. Supersede earlier runs for the same
+pull request. Keep each push to master independent because its comparison
+starts at the previous pushed revision.
+
+Use `cargo xtask mutate-changed airc-store BASE` with the Git revision
+before the change. The command includes working tree and untracked
+files. Select all of a package's patches for changes to its source,
+build script, manifest, fixtures or tests. Select an edited patch individually.
+A source file named by another package's patch selects that patch too.
+Changes to the shared runner, xtask, root manifests, Cargo configuration
+or workflow select all patches in each automatic package. First run
+the package without a mutation. A failing baseline stops the run.
+The selector does not infer indirect dependencies. Run the affected
+package explicitly for such a change.
+
+Generate mutants each Monday at 03:17 UTC and on manual dispatch.
+Use one worker in each independent job. Split Protocol into three
+shards on separate runners to limit elapsed time. Cover Store and the five
+Protocol files in the measured runs. A weekly run separates these
+longer searches from change checks. The workflow retains each
+`mutants.out` directory for 21 days, including on failure. Review missed
+mutants against the previous report and record the disposition of each
+new miss using the four outcomes above. A timeout, an unbuildable
+mutant and an arbitrary limit are separate outcomes. The workflow
+does not suppress missed limits or treat them as caught. Expect a failed
+weekly job while known limits survive. Check the retained report to
+distinguish these cases from runner failures.
 
 ## Consequences
 
@@ -147,4 +184,22 @@ Recorded on 2026-12-10, on macOS:
   With them, the run gives 276 caught, 6 that do not build, and 51
   missed, all in `limits.rs`.
 
-Still required: a decision on when the runs happen, since no CI job runs either command.
+On 2026-12-12 the local selector tests covered package inputs,
+unrelated changes, a cross-package source and shared inputs. All 153
+patches applied in a dry run after integrating ADR 0075. Restarting the
+deletion claim lifetime on receipt failed all three expiry scenarios.
+Clearing the pending purge before compaction failed the journal recovery
+test. The new credential rollback, duplicate suite, roster domain,
+overlapping span, introduction trust and retention patches each failed
+their intended scenarios.
+The isolated runs also caught stale-rule replacements for the current
+Store reader and required Protocol approvals.
+A retired-observer mutation originally survived because the existing
+scenario exercised a transferred seat. With the seat unchanged the
+[new scenario](../../crates/node/tests/features/sim/lifecycle/durable-receipt.feature)
+refused the retired key and failed under that patch. The patched archive
+boundary, archive backup and socket wait also failed their selected
+scenarios. A generated `Registry::register` mutant was caught.
+The local generator listed
+95 Store mutants and 367 across the five Protocol files. These are
+inventory counts. The measured outcomes above are from the earlier runs.

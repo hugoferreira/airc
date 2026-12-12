@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use airc_crypto::{Digest, PublicKey};
 use airc_net::PeerId;
 use airc_proto::lifecycle::{
-    DeletionClaim, LifecycleAction, LifecycleExchange, LifecycleProof, LifecycleProofRef,
+    LifecycleAction, LifecycleClaim, LifecycleExchange, LifecycleProof, LifecycleProofRef,
 };
 use airc_proto::{ChannelId, limits};
 
@@ -66,7 +66,8 @@ pub(super) struct Transfers {
     pulls: BTreeMap<PeerId, Pull>,
     answered: BTreeMap<PeerId, RateWindow>,
     known: Reports,
-    applied: Reports,
+    deletions: Reports,
+    archives: Reports,
     // Evidence ready for the driver's commit-before-apply path.
     received: BTreeMap<ChannelId, Vec<u8>>,
     recent: VecDeque<(LifecycleProofRef, u64)>,
@@ -86,7 +87,8 @@ impl Transfers {
         });
         self.recent.retain(|(_, expires)| now_ms < *expires);
         self.answered.retain(|_, window| !window.ended(now_ms));
-        self.applied.retain(|_, (_, expires)| now_ms < *expires);
+        self.archives.retain(|_, (_, expires)| now_ms < *expires);
+        self.deletions.retain(|_, (_, expires)| now_ms < *expires);
         self.known.retain(|_, (_, expires)| now_ms < *expires);
         self.invitation_issuers.retain(|_, expiry| *expiry > now_ms);
         self.invitees.retain(|_, expiry| *expiry > now_ms);
@@ -118,14 +120,45 @@ impl Node {
         proof: &'a LifecycleProofRef,
         now_ms: u64,
     ) -> impl Iterator<Item = &'a PeerId> {
-        reporting_peers(&self.lifecycle_transfers.applied, proof, now_ms)
+        reporting_peers(&self.lifecycle_transfers.deletions, proof, now_ms)
     }
 
-    fn selected_deletion(&self, channel: &ChannelId) -> Option<&LifecycleProofRef> {
+    /// Endpoints with a recent signed claim of applying this exact archive.
+    pub fn archive_claim_peers<'a>(
+        &'a self,
+        proof: &'a LifecycleProofRef,
+        now_ms: u64,
+    ) -> impl Iterator<Item = &'a PeerId> {
+        reporting_peers(&self.lifecycle_transfers.archives, proof, now_ms)
+    }
+
+    fn selected_claim_proof<const ARCHIVE: bool>(
+        &self,
+        channel: &ChannelId,
+    ) -> Option<&LifecycleProofRef> {
         match self.lifecycle_status(channel).ok()?.selected? {
-            (LifecycleAction::Delete, proof) => Some(proof),
+            (LifecycleAction::Delete, proof) if !ARCHIVE => Some(proof),
+            (LifecycleAction::ArchiveWithStructuralRanges { .. }, proof) if ARCHIVE => Some(proof),
             _ => None,
         }
+    }
+
+    /// Signs only for an installed portable archive. A pending proof
+    /// permits a receipt but cannot authorize an application claim.
+    pub fn send_archive_claim(
+        &mut self,
+        channel: &ChannelId,
+        signer: &PublicKey,
+        peers: &BTreeSet<PeerId>,
+        now_ms: u64,
+    ) {
+        let Some(group) = self.channels.get_mut(channel).filter(|g| g.is_archived()) else {
+            return;
+        };
+        let routing = group.lifecycle_routing();
+        let recipients =
+            self.claim_recipients(signer, peers, now_ms, |key| routing.was_admitted(key));
+        self.send_claim::<true>(channel, signer, recipients, now_ms);
     }
 
     /// Signs once for the current and former holders on authenticated routes.
@@ -140,28 +173,45 @@ impl Node {
         let Some(group) = self.purged_groups.get(channel) else {
             return;
         };
-        let Some(proof) = self.selected_deletion(channel) else {
-            return;
-        };
-        if !self.contacts.accepts_signing_key(signer) || !group.has_holder([signer]) {
-            return;
+        let recipients =
+            self.claim_recipients(signer, peers, now_ms, |key| group.has_holder([key]));
+        self.send_claim::<false>(channel, signer, recipients, now_ms);
+    }
+
+    fn claim_recipients<'a>(
+        &self,
+        signer: &PublicKey,
+        peers: &'a BTreeSet<PeerId>,
+        now_ms: u64,
+        holder: impl Fn(&PublicKey) -> bool,
+    ) -> Vec<&'a PeerId> {
+        let eligible = |key: &PublicKey| self.contacts.accepts_signing_key(key) && holder(key);
+        if self.mailbox || !eligible(signer) {
+            return Vec::new();
         }
-        let Some(local) = self.locals.get(signer) else {
-            return;
-        };
-        let recipients: Vec<_> = peers
+        peers
             .iter()
-            .filter(|peer| {
-                group.has_holder(
-                    peer_signers(&self.peers, peer, now_ms)
-                        .filter(|key| self.contacts.accepts_signing_key(key)),
-                )
-            })
-            .collect();
+            .filter(|peer| peer_signers(&self.peers, peer, now_ms).any(&eligible))
+            .collect()
+    }
+
+    fn send_claim<const ARCHIVE: bool>(
+        &mut self,
+        channel: &ChannelId,
+        signer: &PublicKey,
+        recipients: Vec<&PeerId>,
+        now_ms: u64,
+    ) {
         if recipients.is_empty() {
             return;
         }
-        let claim = DeletionClaim {
+        let Some(proof) = self.selected_claim_proof::<ARCHIVE>(channel) else {
+            return;
+        };
+        let Some(local) = self.locals.get(signer) else {
+            return;
+        };
+        let claim = LifecycleClaim::<ARCHIVE> {
             proof: proof.clone(),
             signer: signer.clone(),
             transport: self.transport,
@@ -175,11 +225,16 @@ impl Node {
         }
     }
 
-    pub(super) fn receive_deletion_claim(&mut self, peer: &PeerId, bytes: &[u8], now_ms: u64) {
+    pub(super) fn receive_claim<const ARCHIVE: bool>(
+        &mut self,
+        peer: &PeerId,
+        bytes: &[u8],
+        now_ms: u64,
+    ) {
         if self.mailbox || peer_signers(&self.peers, peer, now_ms).next().is_none() {
             return;
         }
-        let Ok(claim) = DeletionClaim::from_bytes(bytes, &self.registry) else {
+        let Ok(claim) = LifecycleClaim::<ARCHIVE>::from_bytes(bytes, &self.registry) else {
             return;
         };
         let channel = &claim.proof.channel;
@@ -188,25 +243,36 @@ impl Node {
             || claim.endpoint != peer.0
             || claim.issued_ms > now_ms
             || now_ms >= expires
-            || self.selected_deletion(channel) != Some(&claim.proof)
+            || self.selected_claim_proof::<ARCHIVE>(channel) != Some(&claim.proof)
             || !self.contacts.accepts_signing_key(&claim.signer)
             || !peer_signers(&self.peers, peer, now_ms).any(|key| key == &claim.signer)
         {
             return;
         }
         // Another binding on the endpoint cannot authorize this signer.
-        if !self
-            .purged_groups
-            .get(channel)
-            .is_some_and(|group| group.has_holder([&claim.signer]))
-            && !self
-                .retired_channels
+        let reports = if ARCHIVE {
+            if !self
+                .channels
                 .get_mut(channel)
                 .is_some_and(|group| group.lifecycle_member([&claim.signer]))
-        {
-            return;
-        }
-        let reports = &mut self.lifecycle_transfers.applied;
+            {
+                return;
+            }
+            &mut self.lifecycle_transfers.archives
+        } else {
+            if !self
+                .purged_groups
+                .get(channel)
+                .is_some_and(|group| group.has_holder([&claim.signer]))
+                && !self
+                    .retired_channels
+                    .get_mut(channel)
+                    .is_some_and(|group| group.lifecycle_member([&claim.signer]))
+            {
+                return;
+            }
+            &mut self.lifecycle_transfers.deletions
+        };
         let key = (peer.clone(), claim.proof.channel);
         if reports
             .get(&key)

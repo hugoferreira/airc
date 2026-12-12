@@ -28,13 +28,11 @@
 //! body, made without the checks of the author, and the reader must
 //! refuse it for the same reason.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use airc_crypto::suites::Classic;
 use airc_crypto::suites::insecure::Insecure;
-use airc_crypto::{
-    KemPublicKey, PublicKey, Registry, SecretKey, SeededEntropy, SuiteId, SymmetricKey,
-};
+use airc_crypto::{KemPublicKey, PublicKey, SeededEntropy, SuiteId, SymmetricKey};
 use airc_proto::migration::MigrationId;
 use airc_proto::{
     AclOp, BlobChunk, Body, Chain, ChannelChange, ChannelId, Consistency, Content, ContractOp,
@@ -123,19 +121,7 @@ fn suite(value: &str) -> (&str, SuiteId) {
     }
 }
 
-fn registry() -> Registry {
-    let mut registry = Registry::default();
-    registry.register(Arc::new(Insecure)).unwrap();
-    registry
-}
-
-fn key_pair(suite: SuiteId, name: &str) -> (SecretKey, PublicKey) {
-    registry()
-        .get(suite)
-        .unwrap()
-        .sig_keygen(&mut SeededEntropy::new(name.as_bytes()))
-        .unwrap()
-}
+use super::support::{key as key_pair, registry};
 
 fn identity(value: &str) -> PublicKey {
     let (name, suite) = suite(value);

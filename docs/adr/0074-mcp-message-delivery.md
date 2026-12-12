@@ -10,8 +10,8 @@ invitations after operator staging. The operator can provision a primary
 connection for group creation, invitation issuance, and policy changes.
 The bundled cooperation skill uses these MCP operations and the inbox.
 [ADR 0073](0073-channel-guides.md#verification) records guide retrieval
-and refresh in Codex and Claude Code. Both hosts still need a complete
-MCP-only workflow trial. Verify subscription delivery and idle wake-up
+and refresh in Codex and Claude Code. See the [tool-only trials](#tool-only-trials)
+for primary and helper results. Verify subscription delivery and idle wake-up
 separately. The Codex idle trial used an isolated App Server client.
 Shared daemon mutes replace the client-local rules in
 [ADR 0034](0034-desktop-notifications.md).
@@ -313,10 +313,48 @@ The request omitted approval and sandbox overrides. The App Server
 started a distinct turn on that thread. The model called `inbox` and
 `fetch_message`, returned the expected fixture marker, and completed the
 turn. This exercises a serialized App Server client. Production
-host-session binding and busy/disconnected behavior remain open, as do
-Claude inbox delivery and the complete tool-only workflow on both hosts.
+host-session binding and busy/disconnected wake behavior remain open.
 The later [Claude Code guide trial](0073-channel-guides.md#verification)
 verified model tool calls for guide retrieval and refresh.
+
+### Tool-only trials
+
+On 2026-12-12 on macOS, Codex CLI 0.177.1 and Claude Code 2.1.337
+used separate pairs of disposable loopback daemons. A trusted launcher
+staged a full invitation and exposed a primary MCP connection with group
+administration, then a writer bound with `--helper`. The models had no
+shell or file tools. Only the single-use approval reference went into the
+join prompt. This tested tool access, without testing OS process isolation.
+
+The first unattended Codex run skipped the join and failed the membership
+check. The successful run used explicit per-tool approvals on the fixture
+server. Claude used a restricted tool allowlist. Each primary redeemed
+the approval, checked membership, read the guide and created a separate
+group. Both used sub-channel subscriptions, mute and unmute, an inbox
+snapshot and a short revision wait.
+
+The launcher closed the host between turns and sent a mention and task.
+On a new connection the primary fetched both, watched the message,
+replied, submitted a result, read and acknowledged. The sender saw one
+reply and one result from the expected identity linked to the original
+tokens. Each host repeated the membership, guide, follow, mute, wait,
+reconnect and handling steps as the bound writer. Both replies and results
+then came from the helper.
+
+A second run withheld both message IDs from each prompt. Each inbox
+returned two items and the guide calls returned the fixture marker.
+The sender matched the exact text, author and `refers_to` of all eight
+entries. After acknowledgement the original IDs were absent from each
+acting identity's inbox. One early Codex membership check failed and
+succeeded on retry.
+
+Both hosts used inline discovery with MCP 2026-07-28. Neither trace
+contained a resource subscription or update callback. Sub-channel follows
+are a separate operation. A fresh prompted turn demonstrated catch-up.
+These runs establish no autonomous idle or busy-session wake. The
+[stdio test](../../crates/cli/tests/mcp/inbox_resources.rs) exercises
+concurrent change wait and subscription delivery, disconnection with work
+unacknowledged and catch-up on a fresh, unsubscribed connection.
 
 The CLI and MCP process tests compare unread mentions, direct messages,
 and watched replies with the legacy wait, verify that arrivals beyond

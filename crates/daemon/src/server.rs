@@ -63,11 +63,13 @@ mod tasks;
 mod waiting;
 mod web;
 
-pub(crate) fn stopped_compact_reclamation_pending(
+pub(crate) fn stopped_invitation_reclamation_pending(
     paths: &Paths,
     closed: &BTreeSet<ChannelId>,
+    deleted: &BTreeSet<ChannelId>,
 ) -> Result<bool, state::Error> {
-    compact::stopped_reclamation_pending(paths, closed)
+    Ok(compact::stopped_reclamation_pending(paths, closed)?
+        || join::State::stopped_reclamation_pending(paths, deleted)?)
 }
 
 /// How often the node is advanced.
@@ -247,13 +249,14 @@ impl Core {
         stored
     }
 
-    /// Retries filesystem reclamation for tombstones after they are journaled.
-    fn reclaim_history(&mut self, paths: &Paths) -> bool {
+    /// Removes journaled join progress and retries file cleanup after deletion.
+    /// Journal errors stop the daemon. File errors leave reclamation pending.
+    fn reclaim_history(&mut self, paths: &Paths) -> Result<bool, state::Error> {
         if self
             .history_cleanup_retry
             .is_some_and(|when| Instant::now() < when)
         {
-            return false;
+            return Ok(false);
         }
         let deleted: BTreeSet<_> = self
             .node
@@ -267,12 +270,12 @@ impl Core {
             && !self.saved.has_raw_invitation_in(&closed)
             && !self.saved.closed_invitation_expired(at)
         {
-            return false;
+            return Ok(false);
         }
         let mut saved = self.saved.clone();
         saved.retire_invitations(&closed, at);
         if deleted.is_empty() {
-            return match self.replace_saved(paths, saved) {
+            return Ok(match self.replace_saved(paths, saved) {
                 Ok(()) => {
                     self.history_cleanup_retry = None;
                     true
@@ -282,8 +285,10 @@ impl Core {
                     self.history_cleanup_retry = Some(Instant::now() + Duration::from_secs(5));
                     false
                 }
-            };
+            });
         }
+        self.join_observations
+            .reclaim_deleted(&deleted, &mut self.journal, paths)?;
         let files = paths.discard_daemon_stages().and_then(|()| {
             crate::history_files::remove_deleted(&paths.history_archives(), &deleted)
         });
@@ -296,11 +301,11 @@ impl Core {
         if let Err(error) = files.and(saved).and(helpers).and(signing).and(desktop) {
             tracing::warn!(%error, "deleted channel files are pending reclamation");
             self.history_cleanup_retry = Some(Instant::now() + Duration::from_secs(5));
-            false
+            Ok(false)
         } else {
             self.reclaimed_history.extend(deleted);
             self.history_cleanup_retry = None;
-            true
+            Ok(true)
         }
     }
 
@@ -724,8 +729,14 @@ impl Shared {
             {
                 core.history_export = None;
             }
-            if core.reclaim_history(&self.paths) {
-                self.touch();
+            match core.reclaim_history(&self.paths) {
+                Ok(true) => self.touch(),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::error!(%error, "join progress could not be reclaimed; stopping");
+                    self.fail_journal(&mut core);
+                    return false;
+                }
             }
             core.node.take_outbound()
         };

@@ -48,14 +48,16 @@ const EDITED_HEIGHT: f32 = 18.0;
 /// The height of the line that links an entry to the one it refers to.
 const REFERENCE_HEIGHT: f32 = 22.0;
 
-use airc_conversation::{CARD_PADDING, Header, TEXT_LEFT, baseline};
-pub(crate) use airc_conversation::{INSET, text_width};
+pub(crate) use airc_conversation::INSET;
+use airc_conversation::{CARD_PADDING, Header, TEXT_LEFT, baseline, text_width, usable_width};
 
 /// What the reader can do with the messages of a stream.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Permissions<'a> {
     /// Whether the reader can write in it: reply and react.
     pub write: bool,
+    /// Whether the conversation accepts channel-wide task requests.
+    pub request_task: bool,
     /// Whether its threads can be watched: a group channel has thread
     /// watching, a direct channel has none.
     pub watch: bool,
@@ -73,6 +75,7 @@ impl Permissions<'_> {
     pub(crate) const fn writer() -> Self {
         Self {
             write: true,
+            request_task: true,
             watch: true,
             unread: true,
             ignores: None,
@@ -83,6 +86,14 @@ impl Permissions<'_> {
             },
         }
     }
+}
+
+/// A task can carry chat text, including an attachment caption.
+pub(crate) fn can_promote(message: &Message) -> bool {
+    message.kind == airc_api::api::MessageKind::Chat
+        && !message.ignored
+        && message.retraction.is_none()
+        && !message.text.trim().is_empty()
 }
 
 /// A chat message `id` by `author`, its own owner, at position 1, with no
@@ -182,6 +193,8 @@ pub(crate) enum Action {
     Inspect(String),
     CopyReference(String),
     ShowTask(String),
+    /// Review a task request made from a chat message.
+    PromoteToTask(String),
     /// Ignores this thread or changes an ignore for its author.
     SetIgnore(airc_api::api::IgnoreScope, bool),
     /// Move the read cursor back to just before a message.
@@ -229,6 +242,12 @@ pub(crate) enum Action {
     },
 }
 
+#[derive(Clone, Copy)]
+enum Reference {
+    Task,
+    Footer(&'static str),
+}
+
 pub(crate) struct Row {
     kind: Kind,
     presentation: Presentation,
@@ -239,7 +258,7 @@ pub(crate) struct Row {
     /// The author's display name, for initials when it has no picture.
     name: Option<String>,
     header: Option<Header>,
-    reference: Option<&'static str>,
+    reference: Option<Reference>,
     pub height: f32,
     activity: Option<Activity>,
     attachments: previews::Layout,
@@ -273,6 +292,33 @@ fn inline_link(ui: &mut Ui, rect: Rect, text: RichText, hover: Option<&str>) -> 
         },
     )
     .inner
+}
+
+/// Keep the button with its update as other cards scroll into view.
+fn view_task(ui: &Ui, id: egui::Id, bounds: Rect, message: &Message) -> bool {
+    let button = Icon::NewTask.control(
+        ui,
+        bounds,
+        crate::icons::Control {
+            id: id.with(("view-task", &message.refers_to)),
+            label: "View task",
+            visible: true,
+            selected: false,
+        },
+    );
+    #[cfg(test)]
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(
+            egui::Id::unique(("view-task-probe", &message.id)),
+            button.id,
+        )
+    });
+    // egui hit-tests the previous frame. Ignore a pointer click if the
+    // button moved away during reflow. Keyboard activation has no pointer.
+    button.clicked()
+        && button
+            .interact_pointer_pos()
+            .is_none_or(|at| button.interact_rect.contains(at))
 }
 
 fn header_layout(
@@ -359,11 +405,21 @@ impl Row {
     ) -> Option<Action> {
         let id = ui.make_persistent_id(&message.id);
         let continued = self.author.is_none();
+        let left = rect.left() + TEXT_LEFT;
+        let card = matches!(self.presentation.style, RowStyle::Card);
+        let body_right = left + self.body.width + if card { CARD_PADDING } else { 0.0 };
+        // Without an author line the hover strip straddles the card header.
+        // Leave the top-right corner free for the task button.
+        let toolbar_rect = if continued && matches!(self.reference, Some(Reference::Task)) {
+            rect.with_max_x(body_right - 15.0)
+        } else {
+            rect
+        };
         let preferences = crate::preferences::Preferences::get(ui.ctx());
         let toolbar = Toolbar::new(
             ui,
             id,
-            rect,
+            toolbar_rect,
             can,
             self.kind.has_message_actions(),
             preferences.quick_reactions.emoji(),
@@ -376,13 +432,10 @@ impl Row {
             } else {
                 typography.above_group()
             };
-        let left = rect.left() + TEXT_LEFT;
-        let card = matches!(self.presentation.style, RowStyle::Card);
         let event = matches!(self.presentation.style, RowStyle::Event);
 
-        if highlighted || message.addressed || reveal || self.saved.is_some() {
-            let targeted = highlighted || message.addressed;
-            let background = if targeted {
+        if highlighted || reveal || self.saved.is_some() {
+            let background = if highlighted {
                 MESSAGE_TARGET
             } else if reveal {
                 MESSAGE_HOVER
@@ -394,7 +447,7 @@ impl Row {
             };
             let track = rect.shrink2(vec2(8.0, 1.0));
             ui.painter().rect_filled(track, 6.0, background);
-            if targeted {
+            if highlighted {
                 let marker = Rect::from_min_size(
                     pos2(track.left(), track.top() + 4.0),
                     vec2(2.0, (track.height() - 8.0).max(3.0)),
@@ -492,8 +545,7 @@ impl Row {
         };
 
         let y = top + header;
-        let body_right =
-            left + text_width(rect.width(), card) + if card { CARD_PADDING } else { 0.0 };
+        let mut task = None;
         if card {
             let frame =
                 Rect::from_min_max(pos2(left, y), pos2(body_right, rect.bottom() - CARD_BELOW));
@@ -504,13 +556,27 @@ impl Row {
                 Stroke::new(1.0_f32, BORDER),
                 StrokeKind::Inside,
             );
-            ui.painter().text(
-                pos2(left + 12.0, y + CARD_LABEL),
-                Align2::LEFT_TOP,
+            let mut title_right = frame.right() - 12.0;
+            if matches!(self.reference, Some(Reference::Task))
+                && let Some(target) = &message.refers_to
+            {
+                let center = frame.right_top() + vec2(-20.0, 17.0);
+                let bounds = Rect::from_center_size(center, vec2(28.0, 26.0));
+                title_right = bounds.left() - 4.0;
+                if view_task(ui, id, bounds, message) {
+                    task = Some(Action::Reference { id: target.clone() });
+                }
+            }
+            let title_pos = pos2(left + 12.0, y + CARD_LABEL);
+            let title = theme::single_line(
+                ui,
                 self.presentation.label,
                 FontId::proportional(13.0),
                 self.presentation.tone,
+                title_right - title_pos.x,
             );
+            ui.painter()
+                .galley(title_pos, title, self.presentation.tone);
         }
         let start = if card {
             pos2(left + 12.0, y + CARD_TEXT)
@@ -522,8 +588,8 @@ impl Row {
             .show(ui, id, start, &message.id)
             .map(Action::Patch);
 
-        let mut action = direct
-            .then(|| Action::Direct(message.author.clone()))
+        let mut action = task
+            .or_else(|| direct.then(|| Action::Direct(message.author.clone())))
             .or_else(|| participant.then(|| Action::Participant(message.author.clone())));
         // The original a forward names, under its comment.
         let below_body = start.y + self.body.height;
@@ -585,7 +651,7 @@ impl Row {
             }
             quoted += EDITED_HEIGHT;
         }
-        if let Some(label) = self.reference {
+        if let Some(Reference::Footer(label)) = self.reference {
             let pos = pos2(start.x, below_body + quoted + 1.0);
             let target_rect = Rect::from_min_size(pos, vec2((body_right - pos.x).min(160.0), 19.0));
             if inline_link(
@@ -609,7 +675,13 @@ impl Row {
             }
         }
 
-        let footer = below_body + quoted + if self.reference.is_some() { 23.0 } else { 5.0 };
+        let footer = below_body
+            + quoted
+            + if matches!(self.reference, Some(Reference::Footer(_))) {
+                23.0
+            } else {
+                5.0
+            };
         if let Some(attachment) =
             self.attachments
                 .show(ui, pos2(start.x, footer), message, previews)

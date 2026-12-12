@@ -39,8 +39,8 @@ staging files outside the history directory. Older generic temporary
 files outside that directory have no reliable owner marker. The
 [daemon check](../daemon.md#backup-and-restore) lists them for manual review.
 The clients list authenticated peer reports of proof receipt and separate
-signed claims of deletion application. Archive application claims and
-the remaining [release checks](#verification) are outstanding.
+signed claims of applying an archive or deletion. Further
+[release checks](#verification) are outstanding.
 
 ## Context
 
@@ -492,13 +492,63 @@ receipt acknowledgement before ordinary archived history transfers.
 The Node scenarios exercise authentication, former holders, durable
 backfill acknowledgement and checkpoint promotion. The Runtime journal
 test reopens a keyless mailbox and verifies that it delivers the deletion
-with the owner offline in the in-memory transport. A sponsored reconnect
-through the real transport remains to be checked.
+with the owner offline in the in-memory transport.
+
+In the [former member scenario](../../crates/node/tests/features/sim/lifecycle/exchange.feature),
+a reader saw a writer join and then lose membership. The writer was
+offline during revocation and deletion. With the creating owner offline,
+the reader purged history and restarted. The former writer restored a
+checkpoint at a new endpoint with the same identity and could still
+read the earlier message. Before the new endpoint sent its transport
+binding, the reader queued a sync request without any lifecycle frames.
+After synchronization the former writer selected the same deletion
+proof and refused history access. The reader saw a receipt from the
+new endpoint and then a signed deletion claim after the former writer
+purged history. This check uses simulated transport and node checkpoints.
+Run `cargo xtask scenario node former_endpoint` to repeat it.
+
+In five [partition scenarios](../../crates/node/tests/features/sim/lifecycle/partition.feature),
+a member and a keyless mailbox held different proofs when the owner
+went offline. When two portable archives competed, both holders chose
+the lower statement commitment. When an archive competed with deletion,
+both chose deletion even after the deletion holder purged retired history
+and restarted before reconnection. Both cases covered each direction of
+delivery and checkpoint replay. In the fifth case a member kept its
+heads-only archive and a pending portable archive across restart.
+It read the additional message only after fetching the missing history
+from the mailbox and verifying the new boundary.
+These checks use in-memory transport and node checkpoints.
+Run `cargo xtask scenario node lifecycle_partition` to repeat them.
+
+The [sponsored mailbox process test](../../crates/cli/tests/cli/mailbox.rs)
+passed on loopback with required peer authentication. The writer
+registered the mailbox and went offline. After local purge the owner
+reconnected to the mailbox at its configured storage ceiling and saw
+a proof receipt without a signed deletion claim. The mailbox removed
+the test message ciphertext from its database and WAL and retained the
+tombstone with no purge pending. With the owner offline, the writer
+could still read the message until the mailbox restarted. The writer
+then selected the same deletion proof, completed local purge and refused
+reads. The test leaves disk space available for journal writes.
+Run `cargo test --locked -p airc-cli --test cli sponsored_mailbox_at_its_ceiling`
+to repeat it.
 
 [Lifecycle exchange scenarios](../../crates/node/tests/features/sim/lifecycle/exchange.feature) ·
 [Runtime journal](../../crates/runtime/src/journal.rs)
 
 ### Proof-only invitations
+
+The [offline issuer scenarios](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
+use three loopback daemons. While the issuer was offline, the invitee
+exchanged messages in a separate group with a member holding the deletion
+proof. Both full and compact invitations remained pending. The other holder
+went offline. When the issuer returned, the invitee received the exact
+signed deletion, refused reads and removed the group from its channel
+list. An unrelated join stayed pending across deletion and restart.
+A stopped backup refused a journal with the earlier join progress
+restored. Restart reclaimed that record and allowed backup. The scenarios
+use the original issuer route throughout. They do not present an
+invitation to another holder.
 
 Saved state format 9 replaces an issuer's usable full invitation with
 channel- and expiry-bound verifiers after a selected archive or deletion.
@@ -525,6 +575,15 @@ closure the invitee's token is reclaimed, with a durable journal marker
 until SQLite compacts the replacement. Both backup paths check pending
 compact reclamation. A restore from a copied journal still invalidates
 issued compact invitations under ADR 0069.
+
+The [compact expiry scenario](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
+checked two unused invitations to the same group on loopback. After
+deletion and restart the issuer kept both verifiers. When the first
+invitation expired, the issuer removed its verifier from the journal.
+The invitee reported `invitation_expired` and held no proof. The second
+invitation retrieved the exact signed deletion and group reads failed.
+Shortening the lifetime by five seconds failed the retention check.
+Disabling removal of expired verifiers failed the cleanup check.
 
 The daemon fixture checks an exhausted invitation, refusal of stopped
 backup before reclamation, proof-only retrieval across both peers'
@@ -625,6 +684,12 @@ holding the selected proof in the last minute. These reports expire
 with the peer exchange cache. A pending archive can generate a report
 before its history arrives.
 
+After installing an archive with signed structural ranges, a holder can
+send a [signed archive claim](../protocol.md#signed-archive-claims).
+The recipient checks its exact selected archive. The simulator checks
+receipt alone while history is pending, then a claim after backfill
+and checkpoint restart. A claim expires one minute after issue.
+
 After journal and managed-state reclamation, a daemon with a holder
 identity can send a [signed deletion claim](../protocol.md#signed-deletion-claims).
 The receiving daemon checks the exact selected deletion, signer, live
@@ -682,8 +747,13 @@ passed. Two further mutations failed the checks for portable proof
 precedence and structural role authority.
 
 The [CLI and MCP process test](../../crates/cli/tests/mcp/group_administration.rs)
-runs archive and deletion through real commands. It assembles an archive
-with the creating owner, collects deletion approvals from the owner and
+runs archive and deletion through real commands. The creating owner
+assembles an archive while a member is offline. On loopback the member
+retrieves the missing message and selects the same proof. The owner's
+CLI and MCP status show the member's signed archive claim separately
+from receipt. The claim disappears on owner restart.
+
+The test collects deletion approvals from the owner and
 an independent offline observer, resumes an MCP upload from the CLI,
 and checks the decision after a daemon restart.
 The [local socket feature](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
@@ -694,7 +764,10 @@ sub-channel outside the cut falls back to the retained archive history
 and that the selected group closes on deletion. A second desktop test
 exports both draft formats, loads signed proofs, refuses another group
 or daemon identity, and confirms closure and local purge in the Channel
-window.
+window. A [two-daemon desktop test](../../crates/gui/src/app/tests/commands.rs)
+expands the signed archive claims after refresh and checks the member's
+endpoint. When a deletion supersedes the archive, the daemon stops
+listing the archive claim without a restart.
 
 The [restore scenario](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
 starts two loopback daemons from separate backups. The owner's stopped
@@ -710,6 +783,54 @@ The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
 generic temporary file containing old desktop settings stays outside
 both running and stopped snapshots.
 
+The [CLI backup test](../../crates/cli/tests/cli/runtime.rs) starts
+backup and deletion in separate processes against one running daemon.
+The test holds the desktop settings lock throughout the race. Both
+orders occurred on loopback. A backup admitted first restored the open
+group. When deletion committed first, backup returned a retryable
+`history_purge_pending` error. Running and stopped backups both refused
+to create the destination while cleanup was pending.
+
+After the writer released the lock and the daemon restarted, the retry
+succeeded. The test checks the journal tombstone, saved messages and
+desktop countdowns before opening the copy. The restored daemon reports
+the same deletion proof, refuses reads of the deleted group and retains
+unrelated history. Repeat with
+`cargo test --locked -p airc-cli --test cli backup_racing_deletion`.
+The scheduler determines which command reaches the daemon first.
+
+The [CLI interruption tests](../../crates/cli/tests/cli/runtime.rs) stop a
+loopback daemon without normal shutdown at three journal boundaries.
+After an exit before the receipt append, the group reopened with its
+messages and accepted the same deletion proof on retry. After an exit
+immediately following the append or the purge checkpoint, the stopped
+journal reported the tombstone and pending cleanup. Backup refused to
+create its destination. On restart the daemon refused reads while a
+desktop settings writer blocked cleanup. Recovery used the committed
+proof without resubmission.
+
+When the daemon reported cleanup complete, no 16-byte fragment of the
+sampled chat ciphertext remained in the live database or WAL. Saved
+messages and desktop countdowns for the deleted group were gone. The
+exact proof and unrelated history survived another restart. Repeat with
+`cargo test --locked -p airc-cli --test cli deletion_interrupted`.
+These process exits do not simulate power loss during a SQLite write.
+
+The [mixed-version process test](../../crates/cli/tests/cli/versions.rs)
+passed on loopback with the daemon from `87bd1637` as the member and
+then as the owner. That build supports deletion and proof receipts.
+In both pairings the member received the exact deletion, reported
+local purge complete and refused reads. The owner listed only a receipt.
+Each peer reopened the proof offline on the current build. After
+reconnection the owner listed a fresh receipt and a signed application
+claim for the same member endpoint. This check does not cover a daemon
+that predates lifecycle proofs.
+
+To repeat, set `AIRC_TEST_BEFORE_CLAIMS` to the absolute path of the
+`airc` executable built from `87bd1637` in a separate Cargo target
+directory. From the current Git checkout, run
+`cargo test --locked -p airc-cli --test cli deletion_across_claim_versions -- --ignored`.
+
 Verify these cases before release.
 
 - In the node simulation, accept a creating owner's proof for a group
@@ -720,8 +841,7 @@ Verify these cases before release.
   observer replacement before and after the lifecycle proof. Check that
   accepted decisions persist and that a renewed proof brings other
   replicas to the same decision without changing the archive boundary.
-- In the node and mailbox, exercise competing archives and archive versus
-  delete after a partition. Check archive cuts with never-fetched positions,
+- Check archive cuts with never-fetched positions,
   pruned bodies with retained structural records, cross-author exclusions,
   and late entries. Apply deletion before and after cutover verification,
   preserve verified succession, and report an unverifiable late cutover.
@@ -737,9 +857,7 @@ Verify these cases before release.
   Inject failure before and after committing the tombstone and during purge,
   restart, and verify suppression and eventual removal of representative
   channel data from the live journal, WAL, checkpoint, and managed files.
-  Exercise a full mailbox and concurrent backup and deletion from separate
-  processes. Check both running and stopped backup admission while purge
-  is pending.
+  Exercise a full mailbox.
 - In CLI, MCP, and desktop, exercise the same authority and lifecycle state
   across the surfaces, including offline-owner submission, the desktop
   confirmation, archived history navigation, terminal wait results, and

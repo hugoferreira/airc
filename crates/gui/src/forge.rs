@@ -9,7 +9,7 @@ use airc_api::api::{self, ForgeProvider as Provider};
 use egui::{Context, Id};
 use url::Url;
 
-use crate::icons::Icon;
+use crate::icons::{FormatIcon, Icon};
 
 /// What a forge reference names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -21,6 +21,8 @@ pub(crate) enum Kind {
     /// A commit: `owner/name@a1b2c3d`, or a bare hash with a default
     /// repository.
     Commit,
+    /// A repository file at a line or range of lines: `src/main.rs:12-18`.
+    File,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             Self::Issue => Icon::Issue,
             Self::ChangeRequest => Icon::ChangeRequest,
             Self::Commit => Icon::Commit,
+            Self::File => Icon::Formatting(FormatIcon::Code),
         }
     }
 }
@@ -182,9 +185,13 @@ impl Forge {
         None
     }
 
-    fn destination(&self, word: &str) -> Option<(String, Kind)> {
-        if word.len() < 3 || word.len() > 256 || word.contains(':') {
+    /// Resolve one complete reference without stripping punctuation.
+    pub(crate) fn destination(&self, word: &str) -> Option<(String, Kind)> {
+        if !(3..=256).contains(&word.len()) {
             return None;
+        }
+        if let Some((file, lines)) = word.split_once(':') {
+            return Some((self.file_url(file, lines)?.into(), Kind::File));
         }
         let (repo, value, marker) = match word.split_once(['#', '!', '@']) {
             Some((repo, value)) => (repo, value, word.as_bytes()[repo.len()]),
@@ -217,28 +224,71 @@ impl Forge {
             }
             _ => return None,
         };
+        let mut url = self.repository_url(repo, section)?;
+        url.path_segments_mut().ok()?.push(value);
+        Some((url.into(), kind))
+    }
+
+    fn repository_url(&self, repo: &str, section: &str) -> Option<Url> {
         let mut url = self.base.clone();
         let mut path = url.path_segments_mut().ok()?;
         path.pop_if_empty().extend(repo.split('/'));
         if matches!(self.provider, Provider::Gitlab) {
             path.push("-");
         }
-        path.push(section).push(value);
+        path.push(section);
         drop(path);
-        Some((url.into(), kind))
+        Some(url)
     }
+
+    fn file_url(&self, file: &str, lines: &str) -> Option<Url> {
+        let repo = self.repository.as_deref()?;
+        // A directory or file extension distinguishes a location from a time or ID.
+        let has_extension = file
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.bytes().any(|ch| ch.is_ascii_alphabetic()));
+        if !(file.contains('/') || has_extension) || !file.split('/').all(valid_part) {
+            return None;
+        }
+        let line = |s: &str| {
+            s.parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0 && !s.starts_with('+'))
+        };
+        let (start, end) = lines.split_once('-').unwrap_or((lines, lines));
+        let (start, end) = (line(start)?, line(end)?);
+        if start > end {
+            return None;
+        }
+        let fragment = match self.provider {
+            _ if start == end => format!("L{start}"),
+            Provider::Github => format!("L{start}-L{end}"),
+            Provider::Gitlab => format!("L{start}-{end}"),
+        };
+        let mut url = self.repository_url(repo, "blob")?;
+        url.path_segments_mut()
+            .ok()?
+            .push("HEAD")
+            .extend(file.split('/'));
+        if self.provider == Provider::Github && file.ends_with(".md") {
+            url.set_query(Some("plain=1"));
+        }
+        url.set_fragment(Some(&fragment));
+        Some(url)
+    }
+}
+
+fn valid_part(part: &str) -> bool {
+    !matches!(part, "" | "." | "..")
+        && part
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.'))
 }
 
 fn valid_repo(name: &str, provider: Provider) -> bool {
     let mut count = 0;
     for part in name.split('/') {
-        if part.is_empty()
-            || part == "."
-            || part == ".."
-            || !part
-                .bytes()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.'))
-        {
+        if !valid_part(part) {
             return false;
         }
         count += 1;
@@ -292,6 +342,54 @@ mod tests {
                 .first("GitHub team/work · workflow 123456789")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn file_locations_use_the_configured_repository_and_provider_line_anchors() {
+        let gitlab = Forge::new(&setting(
+            Provider::Gitlab,
+            "https://forge.example/root/",
+            Some("team/nested/work"),
+        ))
+        .unwrap();
+        let text = "See (src/my_file.rs:10-24).";
+        let reference = gitlab.first(text).unwrap();
+        assert_eq!(&text[reference.range], "src/my_file.rs:10-24");
+        assert_eq!(reference.kind, Kind::File);
+        assert_eq!(
+            reference.url,
+            "https://forge.example/root/team/nested/work/-/blob/HEAD/src/my_file.rs#L10-24"
+        );
+        let github = Forge::new(&setting(
+            Provider::Github,
+            "https://github.com",
+            Some("team/work"),
+        ))
+        .unwrap();
+        assert_eq!(
+            github.first("README.md:42").unwrap().url,
+            "https://github.com/team/work/blob/HEAD/README.md?plain=1#L42"
+        );
+        let no_repo = Forge::new(&setting(Provider::Github, "https://github.com", None)).unwrap();
+        assert!(no_repo.first(text).is_none());
+        for invalid in [
+            "05:27",
+            "msg:123",
+            "127.0.0.1:8080",
+            "https://elsewhere.example/file.rs:4",
+            "/tmp/file.rs:4",
+            "../file.rs:4",
+            "src/../file.rs:4",
+            "src//file.rs:4",
+            "src/lib.rs:0",
+            "src/lib.rs:6-2",
+            "src/lib.rs:7-",
+            "src/lib.rs:8-9-10",
+            "src/lib.rs:9:2",
+            "src/lib.rs:4294967296",
+        ] {
+            assert!(github.first(invalid).is_none(), "{invalid}");
+        }
     }
 
     #[test]

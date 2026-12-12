@@ -403,7 +403,7 @@ impl Dialog {
                     )
                 }
             },
-            Content::Task(form) => form.show(ui),
+            Content::Task(form) => form.show(ui, focus),
             Content::Vote(form) => form.show(ui),
             Content::Leave { channel, title } => {
                 ui.label(format!("Leave {title}?"));

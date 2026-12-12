@@ -40,8 +40,10 @@ pub const MAX_SCOPE_CHANNELS: usize = 64;
 pub const MAX_LIFECYCLE_STATEMENT_BYTES: usize = 1024;
 /// Maximum signed payload size of one lifecycle approval.
 pub const MAX_LIFECYCLE_APPROVAL_BYTES: usize = 8 * 1024;
-/// Signed deletion application claim including signer and signature.
-pub const MAX_DELETION_CLAIM_BYTES: usize = 16 * 1024;
+/// Signed lifecycle application claim including signer and signature.
+pub const MAX_LIFECYCLE_CLAIM_BYTES: usize = 16 * 1024;
+/// Deletion claims use the same bound as archive claims.
+pub const MAX_DELETION_CLAIM_BYTES: usize = MAX_LIFECYCLE_CLAIM_BYTES;
 /// Largest detached lifecycle approval file including its signature.
 pub const MAX_LIFECYCLE_APPROVAL_FILE_BYTES: usize = 2 * MAX_LIFECYCLE_APPROVAL_BYTES;
 /// Maximum encoded size of a detached lifecycle transfer with both signatures.
@@ -203,3 +205,6 @@ pub const MAX_SUBCHANNEL_PATTERNS: usize = 64;
 pub const EDIT_WINDOW_MS: u64 = 300_000;
 /// Text of a retraction or moderation notice reason, in bytes of UTF-8.
 pub const MAX_REASON_BYTES: usize = 512;
+
+/// Upper bound on each detached introduction payload or committed contact.
+pub const MAX_INTRODUCTION_BYTES: usize = 16 * 1024;

@@ -64,6 +64,7 @@ pub struct Chat {
     now: Instant,
     workspace_poll: Poll,
     group_poll: Poll,
+    reference_poll: Poll,
     page_poll: Poll,
     detail_poll: Poll,
     lookup_serial: u64,
@@ -123,6 +124,8 @@ struct App {
     newer: bool,
     group: Option<Group>,
     names: HashMap<String, String>,
+    references: Option<std::sync::Arc<crate::daemon::References>>,
+    reference_names: HashMap<String, String>,
     /// Every display name read from a group channel since the client
     /// started, by identity. A direct channel publishes no names of its
     /// own: its members are shown by the names read elsewhere.
@@ -154,7 +157,8 @@ struct App {
     reaction_menu: Option<(String, bool)>,
     later: crate::later::Later,
     pending_jump: Option<PendingJump>,
-    pending_ack: Option<(Stream, u64)>,
+    /// An explicit Mark as Read can follow an automatic acknowledgement in flight.
+    pending_acks: usize,
     ack_retry: Option<Instant>,
     /// The stream in which a message was marked unread. Its read cursor
     /// stays where that put it until another stream is opened.
@@ -268,6 +272,7 @@ impl Chat {
             now: Instant::now(),
             workspace_poll: Poll::default(),
             group_poll: Poll::default(),
+            reference_poll: Poll::default(),
             page_poll: Poll::default(),
             detail_poll: Poll::default(),
             lookup_serial: 0,

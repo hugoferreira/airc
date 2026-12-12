@@ -13,8 +13,8 @@ use super::body::BodyLayout;
 use super::kind::{Kind, RowStyle};
 use super::quote::Quote;
 use super::{
-    CARD_HEIGHT, CARD_PADDING, EDITED_HEIGHT, INSET, REFERENCE_HEIGHT, Row, SAVED_HEIGHT,
-    TEXT_LEFT, details, header_layout, saved_layout, text_width,
+    CARD_HEIGHT, EDITED_HEIGHT, REFERENCE_HEIGHT, Reference, Row, SAVED_HEIGHT, TEXT_LEFT, details,
+    header_layout, saved_layout, text_width, usable_width,
 };
 use crate::previews;
 use crate::typography::Typography;
@@ -45,6 +45,7 @@ pub(crate) enum LayoutUpdate<'a> {
 pub(crate) struct RowLayout<'a> {
     pub channel: Option<&'a str>,
     pub width: f32,
+    pub docked_thread: bool,
     pub fence_width: f32,
     pub max_fence_height: f32,
     pub continued: bool,
@@ -62,23 +63,15 @@ impl Row {
             .max(0.0)
     }
 
-    pub(super) fn attachment_width(width: f32, style: RowStyle) -> f32 {
-        width
-            - TEXT_LEFT
-            - INSET
-            - if matches!(style, RowStyle::Card) {
-                CARD_PADDING
-            } else {
-                0.0
-            }
-    }
-
     pub(crate) fn estimated_attachment_height(message: &Message, width: f32) -> f32 {
         if message.attachments.is_empty() {
             return 0.0;
         }
         let style = Kind::of(message).presentation().style;
-        previews::estimated_height(&message.attachments, Self::attachment_width(width, style))
+        previews::estimated_height(
+            &message.attachments,
+            usable_width(width, matches!(style, RowStyle::Card)),
+        )
     }
 
     /// Width the body text wraps at.
@@ -103,16 +96,13 @@ impl Row {
         let presentation = kind.presentation();
         let typography = Typography::get(ui.ctx());
         let (author, at, header) = header_layout(ui, message, name, &typography, layout);
-        let reference = (message.refers_to.is_some() || message.notice.is_some())
-            .then(|| kind.reference_label());
+        let reference =
+            (message.refers_to.is_some() || message.notice.is_some()).then(|| kind.reference());
         let card = matches!(presentation.style, RowStyle::Card);
-        let text_width = text_width(layout.width, card);
+        let usable = usable_width(layout.width, card);
+        let text_width = text_width(usable, layout.docked_thread);
         let body = BodyLayout::new(ui, message, names, &typography, layout, text_width);
-        let attachments = previews::Layout::new(
-            ui,
-            &message.attachments,
-            Self::attachment_width(layout.width, presentation.style),
-        );
+        let attachments = previews::Layout::new(ui, &message.attachments, usable);
         let quote = message
             .forwarded
             .as_ref()
@@ -133,7 +123,7 @@ impl Row {
                 typography.above_group() + typography.author_line()
             }
             + if card { CARD_HEIGHT } else { 0.0 }
-            + if reference.is_some() {
+            + if matches!(reference, Some(Reference::Footer(_))) {
                 REFERENCE_HEIGHT
             } else {
                 0.0
@@ -293,7 +283,7 @@ impl Row {
 
     /// Drops the link to the entry this one refers to, when `drop` is set.
     pub(crate) fn without_reference(mut self, drop: bool) -> Self {
-        if drop && self.reference.take().is_some() {
+        if drop && matches!(self.reference.take(), Some(Reference::Footer(_))) {
             self.height -= REFERENCE_HEIGHT;
         }
         self

@@ -24,9 +24,8 @@ pub(super) struct Chronology {
     pub new: bool,
 }
 
-/// Whether a message has a row. A card has one when it is its author's
-/// first in the channel, shown as the author joining, or changes their
-/// display name. A card that keeps the name updates the profile in place.
+/// Show the first readable display name and subsequent name changes.
+/// A card that keeps the name updates the profile in place.
 pub(crate) fn has_row(item: &Message) -> bool {
     item.kind != MessageKind::Card || item.first_card || item.renamed_from.is_some()
 }

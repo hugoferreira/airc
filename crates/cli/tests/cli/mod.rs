@@ -5,6 +5,7 @@ mod behaviour;
 mod channels;
 mod conversations;
 mod coordination;
+mod crash;
 mod discovery;
 #[cfg(unix)]
 mod fixtures;
@@ -12,6 +13,7 @@ mod forward;
 mod helper_connections;
 mod identities;
 mod ignores;
+mod journal;
 mod later;
 mod mailbox;
 mod mutes;

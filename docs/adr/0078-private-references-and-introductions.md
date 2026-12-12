@@ -6,8 +6,10 @@ Accepted on 2026-12-12. The node filters references when authoring DMs.
 Shared references use the existing identity mention in the sealed body.
 Unshared references carry just the text. The desktop omits ambiguous
 names from the signed targets. It checks the writing connection for
-`private_dm_references` and omits DM targets with an older daemon. Introductions remain unimplemented.
-The exchange protocol, storage formats and private identity design remain open.
+`private_dm_references` and omits DM targets with an older daemon.
+The [detached verifier](../../crates/proto/src/introduction.rs) checks
+signed decisions for a generic introduction. Durable consent, independent
+private identities, delivery and the desktop workflow remain open.
 
 ## Context
 
@@ -98,7 +100,13 @@ quotation or any indication that someone was mentioned.
 | Both accept | Exchange only the contact identities each chose. Bob and Charlie can open a two-member DM. Alice gains no access to it. |
 
 Both recipients can **Accept**, **Accept with a private identity** or
-**Decline**. A private identity has independent keys and a profile for
+**Decline**. On 2026-12-12 the owner agreed that both recipients may
+explicitly trust the introducer to confirm the other person's chosen
+keys for this exchange only. Require an affirmative choice on each leg,
+including for a private identity. Show the introducer's verified identity
+and explain that a dishonest introducer could substitute keys. Never
+infer this permission from acceptance, prior exchanges or group roles.
+A private identity has independent keys and a profile for
 this relationship. Never substitute the primary identity or disclose a
 link to it. Each participant controls what the other sees before consent.
 If no name is authorised, describe the proposed participant generically.
@@ -122,13 +130,93 @@ signing key visible, and a [sub-identity](0014-channel-scoped-sub-identities.md)
 reveals its issuer. Timing, [visible metadata](../crypto.md#what-stays-in-the-clear)
 and the introducer's knowledge can still connect identities.
 
-Before implementation, specify how to represent a shared reference,
-authorise previews, bind both decisions to one exchange and keep private
-identities separate. Preserve [key confirmation](0019-confirm-member-kem-keys.md)
+Before enabling delivery, specify how to authorise previews and keep
+private identities separate. Preserve [key confirmation](0019-confirm-member-kem-keys.md)
 and [existing history](0017-versioned-upgrades.md). Older DMs can already
 contain third-party keys. Reading them must never trigger an introduction.
 
+## Proposed exchange design
+
+The implemented parts are reference filtering and highlighting and
+stateless verification of signed requests, decisions and bindings.
+A reference remains the existing signed identity target
+in the sealed DM. Its text alone conveys no permission. The desktop
+matches the identity against locally held cards, including when the
+shared group has never been opened in that window.
+
+Use a separate versioned, end-to-end sealed control exchange on existing
+authenticated routes. Require both clients to advertise support before
+sending a request. An unavailable client can leave a request pending
+until expiry. Never fall back to chat or an invitation. Separate the
+following records.
+
+- Alice's daemon keeps a local suggestion record keyed by acting identity
+  and the sorted pair of participants. Only a confirmed local send can
+  create a suggestion. Dismissal, pending status and completion suppress
+  further suggestions. This record can contain primary keys and must
+  never be forwarded. A completed relationship grants no reference
+  permission.
+- Alice creates a random exchange ID and separate random request IDs for
+  the two legs. Each signed request commits to its version, leg ID,
+  introducer, intended recipient, expiry and exact authorised preview.
+  An absent preview has a generic label. A request carries no original
+  DM token or message data. Neither recipient receives the other leg's
+  routing identity. Charlie must approve the preview for Bob before
+  Alice sends the second leg. The generic first request includes a
+  commitment to Alice, Bob and the intended second nonce under a fresh
+  secret salt that only Alice holds. The second request includes the
+  first signed approval ID. Alice must verify both links and consume
+  both approvals in one durable transaction before signing bindings.
+- Each response signs the request digest, choice and expiry. An acceptance
+  requires a signed trust decision covering the introducer, leg ID,
+  exact request digest and expiry. It binds a fresh single-use exchange
+  public key and a commitment to the
+  chosen contact with a fresh random salt. A private choice uses a new
+  independent state directory, signing, encryption and endpoint keys and
+  a fresh profile. It has no issuer, inherited contact list, advertised
+  primary name or shared endpoint. Keep the association local. Never
+  relay a response signed under the primary identity to the other leg.
+- The introducer serialises decisions for both legs. Persist both valid
+  authorisations before committing completion. A decline, withdrawal,
+  block or expiry committed first is terminal. A local withdrawal remains
+  pending until the coordinator confirms it. A silent dismissal sends no
+  acceptance. Require explicit owner permission bound to the leg and
+  selected identity for an agent.
+- After commitment each side can seal its chosen contact and salt to the
+  other exchange key. Alice relays opaque payloads. Each recipient checks
+  the commitment, confirms the chosen signing and encryption keys and
+  uses the existing two-party DM procedure. Keep the other party's
+  primary signature, routing information and any private-to-primary
+  link out of the relay payload. A duplicate returns the committed result
+  and never creates a second exchange.
+
+Store local decisions, expiry, blocks, terminal IDs and pending delivery
+in a versioned journal transaction before sending. Seal sensitive
+records at rest and include checkpoint, replay, compaction and restore
+in the format upgrade. A restored stale participant must revalidate
+with the coordinator before release. Old clients must retain their
+existing channels. No new record can be written before the journal
+upgrade and compatibility tests land.
+
+With both trust decisions, Alice signs a binding for each leg naming
+the recipient's own decision ID and the opposite offer. The decision
+ID covers the request digest, own exchange key and contact commitment. Recipients check her signature, their own key and commitment,
+leg ID and expiry before disclosure. Trust ends with this exchange. A
+malicious introducer could substitute an exchange key or present inconsistent
+decisions. Resolve coordinator rollback, private route correlation and
+partial delivery before enabling the exchange. The current two-party DM
+design cannot guarantee simultaneous delivery.
+
 ## Verification
+
+[Detached protocol cases](../../crates/proto/tests/features/introduction/consent.feature)
+exercise all production suites. Either missing trust choice, a decline,
+a decision for another request, another introducer, a changed second
+recipient or nonce, unrelated legs or
+expiry prevents the pair of bindings. An attestation for the wrong
+recipient is refused. The verifier checks commitments and cannot confirm
+that a contact was provisioned independently or the coordinator persisted
+its decision. No live contact exchange has been enabled.
 
 A [three-daemon loopback test](../../crates/gui/src/app/tests/revisions.rs)
 checks Bob's decoded revisions and desktop timeline, including an edit
@@ -136,6 +224,12 @@ after Charlie joins a shared group and another after revocation. The
 unshared reference keeps the name and omits the key. The shared one
 carries the key. Neither message appears in Charlie's Activity. The
 composer and edit dialog also leave duplicate names as plain text.
+A late card updates the open DM without another message.
+With Charlie stopped, both desktop timelines highlight the signed
+reference from locally held cards. After revocation the edited reference
+has no target and stays plain alongside the earlier highlight. The same
+test failed at the rendered highlight before the local card lookup was
+added. This checks Activity and the painted text, with no packet capture.
 
 Complete the following checks with three independent daemons and the
 [desktop](../gui-messages.md#composer).

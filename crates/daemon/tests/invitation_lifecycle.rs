@@ -335,8 +335,7 @@ fn compact_join(invite: &text::compact::Invitation) -> Request {
 }
 
 fn compact_has_bytes(paths: &Paths, bytes: &[u8]) -> bool {
-    airc_store::read_private(&paths.journal(), b"compact-capabilities/v1")
-        .unwrap()
+    common::compact_state(paths)
         .is_some_and(|state| state.windows(bytes.len()).any(|part| part == bytes))
 }
 

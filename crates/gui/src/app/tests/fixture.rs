@@ -249,6 +249,7 @@ pub(super) struct Screen {
     frame: u64,
     pub(super) size: egui::Vec2,
     pub(super) labels: Vec<(String, Pos2)>,
+    pub(super) highlighted: Vec<(String, String)>,
     pub(super) copied_text: Option<String>,
 }
 
@@ -262,6 +263,7 @@ impl Screen {
             frame: 0,
             size: vec2(1180.0, 780.0),
             labels: Vec::new(),
+            highlighted: Vec::new(),
             copied_text: None,
         }
     }
@@ -297,7 +299,8 @@ impl Screen {
         {
             self.copied_text = Some(text);
         }
-        self.labels = labels(out);
+        self.highlighted.clear();
+        self.labels = labels(out, &mut self.highlighted);
     }
 
     pub(super) fn wait_for<T>(
@@ -527,18 +530,33 @@ fn primary_button(pos: Pos2, pressed: bool) -> Event {
     }
 }
 
-fn labels(output: FullOutput) -> Vec<(String, Pos2)> {
-    fn gather(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Pos2)>) {
+fn labels(output: FullOutput, highlighted: &mut Vec<(String, String)>) -> Vec<(String, Pos2)> {
+    fn gather(
+        shape: &Shape,
+        clip: Rect,
+        labels: &mut Vec<(String, Pos2)>,
+        highlighted: &mut Vec<(String, String)>,
+    ) {
         match shape {
             Shape::Text(shape) => {
                 let at = shape.pos + shape.galley.rect.center().to_vec2();
                 if clip.contains(at) {
-                    labels.push((shape.galley.job.text.clone(), pos2(at.x, at.y)));
+                    let job = &shape.galley.job;
+                    for section in &job.sections {
+                        if section.format.background == crate::theme::selected_fill() {
+                            let range = &section.byte_range;
+                            highlighted.push((
+                                job.text.clone(),
+                                job.text[range.start.0..range.end.0].to_owned(),
+                            ));
+                        }
+                    }
+                    labels.push((job.text.clone(), pos2(at.x, at.y)));
                 }
             }
             Shape::Vec(children) => {
                 for shape in children {
-                    gather(shape, clip, labels);
+                    gather(shape, clip, labels, highlighted);
                 }
             }
             _ => {}
@@ -546,7 +564,7 @@ fn labels(output: FullOutput) -> Vec<(String, Pos2)> {
     }
     let mut labels = Vec::new();
     for shape in output.shapes {
-        gather(&shape.shape, shape.clip_rect, &mut labels);
+        gather(&shape.shape, shape.clip_rect, &mut labels, highlighted);
     }
     labels
 }

@@ -161,6 +161,36 @@ fn read_through(count: u64, cursor: u64) -> HistoryPage {
 }
 
 #[test]
+fn jump_and_addressed_highlights_expire_without_changing_the_menu_target() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut timeline = Timeline::default();
+    let mut page = read_through(2, 1);
+    page.items[0].addressed = true;
+    page.items[1].addressed = true;
+    timeline.accept(page.clone());
+    let marks = |timeline: &mut Timeline, frame| {
+        draw(&ctx, timeline, frame, 0.0, None)
+            .shapes
+            .iter()
+            .filter(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == theme::MESSAGE_TARGET)
+            })
+            .count()
+    };
+    assert_eq!(marks(&mut timeline, 0), 1);
+    timeline.jump_to("message-1".into());
+    assert_eq!(marks(&mut timeline, 1), 2);
+    page.items[1].text.push('!');
+    timeline.accept(page);
+    assert_eq!(marks(&mut timeline, 60), 2);
+    assert_eq!(marks(&mut timeline, 122), 0);
+    assert_eq!(timeline.menu_target(), Some("message-1"));
+    timeline.jump_to("message-1".into());
+    assert_eq!(marks(&mut timeline, 123), 1);
+}
+
+#[test]
 fn the_new_line_stays_above_the_first_message_unread_on_opening() {
     let mut timeline = Timeline::default();
     timeline.accept(read_through(6, 4));
@@ -237,7 +267,12 @@ fn a_card_has_a_row_when_it_is_the_first_or_changes_the_display_name() {
             .zip([(true, None), (false, None), (false, Some("Erik"))])
     {
         item.kind = MessageKind::Card;
-        item.text = "Eric".into();
+        item.text = if renamed_from.is_some() {
+            "Eric"
+        } else {
+            "Erik"
+        }
+        .into();
         item.refers_to = None;
         item.first_card = first_card;
         item.renamed_from = renamed_from.map(str::to_owned);
@@ -252,7 +287,8 @@ fn a_card_has_a_row_when_it_is_the_first_or_changes_the_display_name() {
             |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == wanted),
         )
     };
-    assert!(drawn("Joined the channel"));
+    assert!(drawn("Set display name to Erik"));
+    assert!(!drawn("Joined") && !drawn("Joined the channel"));
     assert!(drawn("Changed name from Erik to Eric"));
 }
 
@@ -444,6 +480,7 @@ fn grouped_row_actions_reveal_for_pointer_and_keyboard_without_reflow() {
                         &HashMap::new(),
                         RowLayout {
                             width: 660.0,
+                            docked_thread: false,
                             fence_width: 550.0,
                             max_fence_height: 200.0,
                             continued: true,
@@ -657,6 +694,53 @@ fn painted_y(output: &egui::FullOutput, needle: &str) -> Option<f32> {
         .shapes
         .iter()
         .find_map(|clipped| find(&clipped.shape, needle))
+}
+
+#[test]
+fn docking_a_thread_expands_the_task_card_and_reply_inside_their_insets() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut page = fixture(2);
+    page.items[0].kind = MessageKind::Request;
+    page.items[0].text = "Review this change.\n\n```\nexample\n```".into();
+    page.items[1].kind = MessageKind::Chat;
+    page.items[1].text = "A reply in the same pane.".into();
+    let mut thread = Timeline {
+        thread_root: Some(page.items[0].id.clone()),
+        ..Timeline::default()
+    };
+    thread.accept(page);
+    for docked in [false, true, false] {
+        thread.set_docked_thread(docked);
+        let mut pane = Rect::NOTHING;
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(340.0, 500.0))),
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    pane = ui.available_rect_before_wrap();
+                    thread.show(ui, &HashMap::new(), WRITE, 9, None);
+                });
+            },
+        );
+        output.textures_delta.clear();
+        let mut frames = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.fill == theme::SURFACE => Some(rect.rect),
+            _ => None,
+        });
+        let card = frames.next().unwrap();
+        let code = frames.next().unwrap();
+        let usable = pane.right() - crate::message::INSET - card.left();
+        let share = if docked { 1.0 } else { 0.9 };
+        assert!((thread.rows[&2].wrap_width() - usable * share).abs() < 1.0);
+        assert!((card.width() - thread.rows[&1].wrap_width() - 24.0).abs() < 1.0);
+        if docked {
+            assert!((card.width() - usable).abs() < 1.0);
+            assert!((card.right() - code.right() - 12.0).abs() < 1.0);
+        }
+    }
 }
 
 #[test]

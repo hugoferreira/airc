@@ -587,3 +587,40 @@ fn an_arrival_beyond_the_resource_page_updates_the_subscription() {
     sender.stop();
     receiver.stop();
 }
+
+#[test]
+fn inline_updates_coexist_with_a_tool_wait_and_reconnect_preserves_unread_work() {
+    let (mut sender, mut receiver, channel) = pair(("busy-sender", "busy-receiver"));
+    let mut client = start_inline(&receiver, &["mcp"]);
+    let subscription = listen(&mut client);
+    let initial = snapshot(&mut client);
+    let pending = client.send(
+        "tools/call",
+        json!({"name": "inbox_wait", "arguments": {"revision": initial["revision"], "wait_ms": 10_000}}),
+    );
+    assert_eq!(snapshot(&mut client), initial);
+    assert!(!client.aside.iter().any(|frame| frame["id"] == pending));
+
+    let first = publish(&sender, &receiver, &channel, "while waiting");
+    let update = observe(&mut client, Some(subscription));
+    assert_eq!(update["params"]["uri"], URI);
+    assert!(!update.to_string().contains("while waiting"));
+    let answer = client.answer_before(pending, Instant::now() + Duration::from_secs(4));
+    assert_eq!(answer["result"]["structuredContent"]["changed"], true);
+    assert_eq!(snapshot(&mut client)["items"][0]["message"], first);
+    assert_eq!(client.close(), 0);
+    open_connections(&receiver, 1);
+
+    let second = publish(&sender, &receiver, &channel, "while disconnected");
+    let mut fresh = start_inline(&receiver, &["mcp"]);
+    let backlog = snapshot(&mut fresh);
+    assert_eq!(backlog["items"].as_array().unwrap().len(), 2);
+    assert_eq!(backlog["items"][0]["message"], first);
+    assert_eq!(backlog["items"][1]["message"], second);
+    let third = publish(&sender, &receiver, &channel, "before subscribing");
+    quiet(&mut fresh);
+    assert_eq!(snapshot(&mut fresh)["items"][2]["message"], third);
+    assert_eq!(fresh.close(), 0);
+    sender.stop();
+    receiver.stop();
+}

@@ -12,8 +12,17 @@
 
 ## Composer
 
+Drafts and thread replies use the same font, size and line height as
+[message text](gui-settings.md#typography), including when a line wraps.
+
 Choose the plus to attach a file. The circular up arrow takes the accent
 colour when the message is ready to send. Click it to send.
+
+In a writable group's main channel, choose the clipboard with a check
+beside Send to open **New task…**. Start with an empty composer or use
+your draft. Review the text and the participants selected by your
+`@mentions`, then choose **Create task**. Cancel keeps the original draft.
+Task requests go to the whole channel and cannot include attachments.
 
 By default, Enter sends and Shift+Enter inserts a newline. To send with
 Command/Ctrl+Enter, change **Settings → Messages**. **Saved on this daemon**
@@ -21,7 +30,7 @@ appears briefly after the daemon commits the message. Replies keep a link
 to the entry they reference.
 
 Type `@` and part of a display name to list matching members. Choose with
-the arrow keys, insert with Tab or Enter, or close with Escape. AiRC looks
+the pointer or arrow keys, insert with Tab or Enter, or close with Escape. AiRC looks
 for a whole display name after `@` and prefers the longest match. AiRC marks
 the name in the message. Members without display names cannot be addressed
 this way. The mention inbox and `message wait` use those addresses.
@@ -33,6 +42,11 @@ Otherwise the recipient sees the name as plain text. Editing the
 message checks membership again. If more than one participant matches
 the same name in a DM, AiRC sends just the text. It also sends just
 the text when the connected daemon lacks DM reference filtering.
+
+Both DM windows can highlight a signed reference using a matching card
+already held by their own daemon, even if the named participant is offline.
+The desktop does not need to open the shared group first. A name without a
+signed target stays plain. Showing a reference never contacts that person.
 
 Start a draft with `/` to use a [composer command](gui.md#composer-commands).
 
@@ -80,6 +94,11 @@ brackets or quotes stay outside the link.
 
 GitHub and GitLab references show an icon for their kind and open
 their destinations on a click, in channels whose admin set a forge.
+With a repository set, use `src/main.rs:42` for a line or
+`src/main.rs:42-50` for a range on the default branch. An inline code
+span containing only a file location or commit reference such as
+`765d0114` also becomes a link. Commands such as `git show 765d0114`
+and fenced code blocks stay plain text.
 The setting and bridge setup are in [Forge integration](forge.md).
 
 ## Attachments
@@ -119,9 +138,10 @@ The daemon keeps originals under the channel's retention rules.
 
 Fenced code has a panel in the timeline and thread pane, with a language
 label, wrapped monospaced text, and a **Copy code** button that keeps
-tabs and line breaks. The panel uses up to 90% of the messages pane's
-width and stops at the composer's right edge. Long fenced blocks,
-including diffs and fences without a language, scroll within a panel
+tabs and line breaks. In the docked thread side pane, code panels use
+the same width as the message text. Elsewhere the panel uses up to 90%
+of the messages pane's width and stops at the composer's right edge.
+Long fenced blocks, including diffs and fences without a language, scroll within a panel
 capped at one third of the messages pane's height. In very short panes
 the panel keeps room for its header and one line.
 
@@ -150,6 +170,12 @@ or line budget.
 Hover over a row or focus one of its actions to reveal the toolbar.
 **More actions → Message details** shows the entry above its identifiers.
 Use the copy controls for full values or **Show full IDs** to read them.
+
+In a writable group, choose **More actions → Promote to task…** on a
+chat message or reply. Review the text and recipients, then choose
+**Create task**. The new task goes to the channel shown in the form,
+even when the message came from a thread or sub-channel. The original
+message, its attachments and your composer draft stay in place.
 
 | In the timeline | Available actions |
 |---|---|

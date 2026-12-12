@@ -54,7 +54,7 @@ pub(super) enum Action {
     Newer,
     Latest,
     Composer(Destination, composer::Action),
-    Ack(u64),
+    Ack(Stream, u64),
     Reconnect,
     CancelJoin(String),
     Daemon,
@@ -290,8 +290,31 @@ impl Chat {
                     self.app.open(Content::Task(crate::dialog::TaskForm::new(
                         stream.channel.clone(),
                         operation,
-                        self.app.people(),
+                        self.app.task_people(),
                     )));
+                }
+            }
+            Action::Message(message::Action::PromoteToTask(id)) => {
+                if self.app.can_write()
+                    && self.app.is_group()
+                    && let Some(stream) = &self.app.stream
+                    && let Some(channel) = self.app.send_channel(&stream.channel)
+                    && let Some(item) = self.app.item(&id)
+                    && message::can_promote(item)
+                {
+                    let place = crate::finder::location(
+                        self.app.channels(),
+                        &self.app.dm_labels,
+                        &channel,
+                        None,
+                    );
+                    let form = crate::dialog::TaskForm::from_message(
+                        channel,
+                        place,
+                        self.app.task_people(),
+                        item,
+                    );
+                    self.app.open(Content::Task(form));
                 }
             }
             Action::Message(message::Action::ShowTask(task)) => {
@@ -590,7 +613,10 @@ impl Chat {
                     );
                 }
             }
-            Action::Thread(thread::Action::Close) => self.app.thread = None,
+            Action::Thread(thread::Action::Close) => {
+                self.app.thread = None;
+                self.watch_references();
+            }
             Action::Thread(thread::Action::Watch(watch)) => {
                 if let Some(thread) = &self.app.thread {
                     self.begin_write(
@@ -672,9 +698,15 @@ impl Chat {
                 self.act(Action::Finder(FinderAction::Search(query)));
             }
             Action::Composer(destination, action) => self.compose(destination, action),
-            Action::Ack(position) => {
-                if self.app.pending_jump.is_none() && self.app.anchor == Anchor::Latest {
-                    self.mark_read(position);
+            Action::Ack(stream, position) => {
+                if self.app.stream.as_ref() == Some(&stream)
+                    && self.app.held_unread.is_none()
+                    && self.app.pending_jump.is_none()
+                    && self.app.anchor == Anchor::Latest
+                    && self.app.pending_acks == 0
+                    && self.app.ack_retry.is_none_or(|at| at <= self.now)
+                {
+                    self.mark_read(stream, Some(position));
                 }
             }
             Action::Reconnect => self.workspace_poll.invalidate(),
@@ -789,13 +821,12 @@ impl Chat {
         }
     }
 
-    pub(super) fn mark_read(&mut self, position: u64) {
-        if let Some(stream) = self.app.stream.clone()
-            && self.app.pending_ack.is_none()
-            && self.app.ack_retry.is_none_or(|at| at <= self.now)
-            && self.enqueue(Query::Ack(stream.clone(), position))
-        {
-            self.app.pending_ack = Some((stream, position));
+    pub(super) fn mark_read(&mut self, stream: Stream, position: Option<u64>) {
+        if self.enqueue(Query::Ack(stream, position)) {
+            self.app.pending_acks += 1;
+            if position.is_none() {
+                self.app.held_unread = None;
+            }
         }
     }
 }

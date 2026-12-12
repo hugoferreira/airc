@@ -119,6 +119,7 @@ pub(crate) struct ThreadKey {
 pub(crate) enum Watch {
     Workspace,
     Group(String),
+    References(Arc<References>),
     Page(PageKey),
     Thread(ThreadKey),
     Detail(String, Detail),
@@ -138,6 +139,7 @@ pub(crate) enum Watch {
 pub(crate) enum Slot {
     Workspace,
     Group,
+    References,
     Page,
     Thread,
     Detail,
@@ -183,7 +185,8 @@ pub(crate) enum Query {
     LoadAttachment(attachment::Destination, PathBuf, attachment::Mode),
     SaveAttachment(String, String, api::AttachmentRef, PathBuf),
     Upload(attachment::Upload),
-    Ack(Stream, u64),
+    /// Only an explicit Mark as Read on the latest page uses the stream end.
+    Ack(Stream, Option<u64>),
     Search(u64, String, bool),
     /// Reads a guide for the identity shown in channel settings.
     ChannelGuide(u64, String, String),
@@ -225,6 +228,7 @@ pub(crate) enum WriteResult {
 pub(crate) enum Event {
     DaemonConnectionChanged,
     Workspace(Box<Result<Workspace, Error>>),
+    References(Arc<References>, Result<BTreeMap<String, String>, Error>),
     Group(String, Result<Group, Error>),
     Page(PageKey, Result<Page, Error>),
     Thread(ThreadKey, Result<Box<api::ThreadPage>, Error>),
@@ -232,7 +236,7 @@ pub(crate) enum Event {
     Write(Result<WriteResult, Error>),
     AttachmentLoaded(attachment::Destination, Result<attachment::Staged, String>),
     AttachmentSaved(Result<PathBuf, String>),
-    Ack(Stream, u64, Result<(), Error>),
+    Ack(Stream, Result<u64, Error>),
     Search(u64, Result<api::SearchResults, Error>),
     ChannelGuide(u64, Result<api::ChannelGuide, Error>),
     ChannelLifecycle(u64, Result<crate::channel_window::lifecycle::Reply, String>),
@@ -408,6 +412,7 @@ fn watch_changes(
 enum Answer {
     Workspace(Box<Workspace>),
     Group(Group),
+    References(BTreeMap<String, String>),
     Page(Page),
     Thread(Box<api::ThreadPage>),
     Detail(Details),
@@ -423,6 +428,7 @@ impl Watch {
         connection.call(|client| {
             Ok(match self {
                 Self::Workspace => Answer::Workspace(Box::new(workspace(client)?)),
+                Self::References(keys) => Answer::References(keys.names(client)?),
                 Self::Group(channel) => Answer::Group(group(client, channel)?),
                 Self::Page(key) => Answer::Page(page(client, key)?),
                 Self::Thread(key) => {
@@ -484,6 +490,7 @@ impl Watch {
         }
         match self {
             Self::Workspace => Event::Workspace(Box::new(take!(Workspace).map(|w| *w))),
+            Self::References(keys) => Event::References(keys.clone(), take!(References)),
             Self::Group(channel) => Event::Group(channel.clone(), take!(Group)),
             Self::Page(key) => Event::Page(key.clone(), take!(Page)),
             Self::Thread(key) => Event::Thread(key.clone(), take!(Thread)),
@@ -516,11 +523,16 @@ impl Watched {
     }
 }
 
-/// Makes every watch due now.
+/// Refresh on change. A reference scan reads every shared group's cards,
+/// so coalesce successive changes for up to five seconds.
 fn mark_due(watches: &mut BTreeMap<Slot, Watched>) {
     let now = Instant::now();
     for watched in watches.values_mut() {
-        watched.due = now;
+        watched.due = if matches!(watched.watch, Watch::References(_)) {
+            watched.due.min(now + Duration::from_secs(5))
+        } else {
+            now
+        };
     }
 }
 
@@ -550,6 +562,7 @@ fn read_due(
     if changed {
         for (slot, watched) in watches.iter_mut() {
             if !due.contains(slot)
+                && *slot != Slot::References
                 && watched.read_while(visible)
                 && read_one(watched, connection, results).is_none()
             {
@@ -653,7 +666,7 @@ fn serve(
                 let event = answer(ctx, &mut connection, query);
                 // A cursor that moved needs no frame of its own: the
                 // watches it changes wake the window below.
-                let quiet = matches!(event, Event::Ack(_, _, Ok(())));
+                let quiet = matches!(event, Event::Ack(_, Ok(_)));
                 if results.send(event).is_err() {
                     return;
                 }
@@ -745,14 +758,31 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
         Query::Upload(upload) => Event::Write(connection.call(|c| write(c, upload.request()))),
         Query::Ack(stream, position) => {
             let result = connection.call(|c| {
+                let position = match position {
+                    Some(position) => position,
+                    None => {
+                        // History includes replies after the last top-level message.
+                        let page: api::HistoryPage = c.call_as(&Request::MessageHistory {
+                            channel: stream.channel.clone(),
+                            sub: stream.sub.clone(),
+                            include_ignored: true,
+                            before: None,
+                            limit: Some(1),
+                        })?;
+                        let Some(last) = page.items.last() else {
+                            return Ok(page.cursor);
+                        };
+                        last.position
+                    }
+                };
                 c.call(&Request::MessageAck {
                     channel: stream.channel.clone(),
                     sub: stream.sub.clone(),
                     position,
                 })
-                .map(drop)
+                .map(|_| position)
             });
-            Event::Ack(stream, position, result)
+            Event::Ack(stream, result)
         }
         Query::Search(serial, query, include_ignored) => Event::Search(
             serial,
@@ -973,12 +1003,22 @@ fn context(
     radius: Option<usize>,
     include_ignored: bool,
 ) -> Result<api::MessageContext, Error> {
-    client.call_as(&Request::MessageContext {
+    let mut context: api::MessageContext = client.call_as(&Request::MessageContext {
         include_ignored,
         channel: channel.to_owned(),
         message: message.to_owned(),
         radius,
-    })
+    })?;
+    // Measure the same rows on the first jump and on every refresh.
+    // Keep a targeted reply so the caller can open its thread.
+    context.page.items.retain(|item| {
+        item.id == message
+            || !context
+                .activity
+                .iter()
+                .any(|activity| activity.message == item.id && activity.root.is_some())
+    });
+    Ok(context)
 }
 
 fn jump(
@@ -1033,17 +1073,10 @@ fn jump(
 fn page(client: &mut Client, key: &PageKey) -> Result<Page, Error> {
     let Stream { channel, sub } = &key.stream;
     if let Anchor::Around(message) | Anchor::Detached(message) = &key.anchor {
-        let mut context = context(client, channel, message, None, key.include_ignored)?;
+        let context = context(client, channel, message, None, key.include_ignored)?;
         if &context.sub != sub {
             return Err(Error::Protocol);
         }
-        context.page.items.retain(|item| {
-            &item.id == message
-                || !context
-                    .activity
-                    .iter()
-                    .any(|activity| activity.message == item.id && activity.root.is_some())
-        });
         return Ok(Page {
             history: context.page,
             newer: context.newer,
@@ -1085,6 +1118,42 @@ fn workspace(client: &mut Client) -> Result<Workspace, Error> {
         channels,
         profile,
     })
+}
+
+/// Signed third-party targets on screen in one identity's direct conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct References {
+    pub identity: String,
+    pub channel: String,
+    pub targets: BTreeSet<String>,
+}
+
+impl References {
+    /// One local card list per shared group, regardless of how many keys
+    /// appear in a message. Follow the participant view's timestamp rule.
+    fn names(&self, client: &mut Client) -> Result<BTreeMap<String, String>, Error> {
+        check_primary_identity(client, &self.identity)?;
+        let mut latest = BTreeMap::new();
+        for channel in lists::channels(client)?
+            .iter()
+            .filter(|channel| airc_api::participant::shared(channel))
+        {
+            for card in lists::cards(client, &channel.channel)? {
+                if self.targets.contains(&card.identity) {
+                    let entry = latest
+                        .entry(card.identity)
+                        .or_insert((card.timestamp_ms, card.display_name.clone()));
+                    if card.timestamp_ms > entry.0 {
+                        *entry = (card.timestamp_ms, card.display_name);
+                    }
+                }
+            }
+        }
+        Ok(latest
+            .into_iter()
+            .map(|(key, (_, name))| (key, name))
+            .collect())
+    }
 }
 
 /// The named cards of the other members of direct channels, given as

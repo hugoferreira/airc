@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed. Key storage feature migration is pending.
+Proposed. The [key features](../../crates/keys/tests/features) run in the
+[crate test module](../../crates/keys/src/tests/behaviour.rs). Only the
+concurrent upgrade remains a native test.
 
 ## Context
 
@@ -19,7 +21,7 @@ can compare file bytes, check a backup, and open keys with given
 credentials, so those are not reasons to retain Rust. This ADR replaces
 that disposition.
 
-The crate has 11 tests. Laid out as Examples rows, they show these gaps:
+The baseline had 11 tests. Laid out as Examples rows, they show these gaps:
 
 - The post-quantum suite is tested only with passphrase protection, not
   with the credential store, rotation, or the version 2 upgrade.
@@ -81,8 +83,18 @@ One Rust test remains, for the concurrent upgrade. The crate gains `airc-testing
 
 ## Verification
 
-`cargo test --locked -p airc-keys` runs the native baseline: 11 passed.
-Map each assertion to a scenario observation or the retained test.
+`cargo test --locked -p airc-keys` now runs 31 scenarios and the
+two-writer test. The original 11 tests passed before migration.
+The disposition table maps each to its observations. The credential
+rollback cases include a conflicting backup and deletion of the new
+entry. The upgrade cases also reuse a matching private backup.
+`cargo xtask scenario keys move` and `cargo xtask scenario keys protection`
+both passed. A deliberately incorrect expectation on the sealed legacy
+file reported `sealed` versus `clear` at `clear-backups.feature:27`.
+The uncaptured failure log contained neither the fixture passphrases nor
+the legacy secret strings.
+
+For future changes, map each assertion to a scenario observation or the retained test.
 Select the credential migration scenario and the protection outline by
 tag, then run all key tests. A wrong storage-mode observation must fail
 at the feature line and report the mode. Search the failure output, with

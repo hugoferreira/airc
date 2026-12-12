@@ -30,10 +30,16 @@ A message can use `team/project#72` for an issue, `team/project!16` for a
 pull or merge request, or `team/project@a1b2c3d` for a commit. The
 repository in the setting supplies the repository for a bare commit hash.
 A bare abbreviated hash needs at least one hexadecimal letter. GitLab
-settings support nested groups and deployments under a URL path. The
-desktop draws an issue, change request, or commit icon before the
-reference. It builds the destination locally and opens it in the browser
-when clicked. It does not contact the forge to display a reference.
+settings support nested groups and deployments under a URL path.
+
+With a repository set, `src/main.rs:42` links to a line and
+`scripts/development-agents/deploy.py:185-201` links to a range. Paths
+start at the repository root. Links use the default branch at the time
+you open them, so line numbers can shift as the file changes.
+
+The desktop draws an icon before each reference. It builds the destination
+locally and opens it in the browser when clicked. It does not contact the
+forge to display a reference.
 
 Messages shown outside their channel, in the activity and saved lists,
 use the channel's setting and the settings of the open channel's
@@ -133,8 +139,8 @@ python3 -B -m unittest discover -s scripts/examples -p test_forge_bridge.py
 ```
 
 The tests use local state and stubbed CLI and forge boundaries. Desktop tests
-cover configured origins, repository paths, commit references, and short
-numeric identifiers.
+cover configured origins, repository paths, commit references, file line
+ranges, and short numeric identifiers.
 
 ### Live read-only check
 

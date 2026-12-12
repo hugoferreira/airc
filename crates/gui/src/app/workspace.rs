@@ -55,6 +55,8 @@ impl Chat {
             self.app.details = None;
             self.app.detail_error = None;
             self.app.names.clear();
+            self.app.references = None;
+            self.app.reference_names.clear();
             if !self.app.is_group() {
                 self.app.names = self.app.direct_names();
             }
@@ -488,10 +490,24 @@ impl App {
         people
     }
 
+    /// Task recipients can be selected by key even before they publish a name.
+    pub(super) fn task_people(&self) -> Vec<(String, String)> {
+        let mut people = self.people();
+        if let Some(group) = &self.group {
+            for member in &group.members {
+                if !member.me && !self.names.contains_key(&member.identity) {
+                    people.push((member.identity.clone(), String::new()));
+                }
+            }
+        }
+        people
+    }
+
     /// The names a direct channel shows its members by: those read from
     /// group channels, and this identity's own.
     pub(super) fn direct_names(&self) -> HashMap<String, String> {
         let mut names = self.known.clone();
+        names.extend(self.reference_names.clone());
         if let Some(workspace) = &self.workspace
             && let Some(card) = &workspace.profile.card
             && !card.display_name.trim().is_empty()

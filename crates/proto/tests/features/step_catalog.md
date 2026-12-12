@@ -8,55 +8,108 @@ with a link to the Rust binding for each runner.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `^((?:an? )?[a-z -]+) in a (group\|direct) channel$` | [Protocol](../behaviour/main.rs#L32) |
-| Given | `^its (.+?) (?:is\|are) (.+)$` | [Protocol](../behaviour/main.rs#L37) |
-| Given | `^it has (\d+\|the most\|1 more than the most\|the default number of) ([a-z-]+)$` | [Protocol](../behaviour/main.rs#L46) |
-| Given | `^its (.+?) (?:has\|have) (\d+\|the most\|1 more than the most) bytes$` | [Protocol](../behaviour/main.rs#L55) |
+| Given | `^((?:an? )?[a-z -]+) in a (group\|direct) channel$` | [Protocol](../behaviour/main.rs) |
+| Given | `^its (.+?) (?:is\|are) (.+)$` | [Protocol](../behaviour/main.rs) |
+| Given | `^it has (\d+\|the most\|1 more than the most\|the default number of) ([a-z-]+)$` | [Protocol](../behaviour/main.rs) |
+| Given | `^its (.+?) (?:has\|have) (\d+\|the most\|1 more than the most) bytes$` | [Protocol](../behaviour/main.rs) |
 
 ## Write a body and verify the result
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| When | `the author writes the body` | [Protocol](../behaviour/main.rs#L64) |
-| Then | `the protocol accepts the body` | [Protocol](../behaviour/main.rs#L69) |
-| Then | `^the protocol refuses the body: "([^"]+)"$` | [Protocol](../behaviour/main.rs#L76) |
-| Then | `^the protocol refuses the body: the (.+) (?:is\|are) too large$` | [Protocol](../behaviour/main.rs#L85) |
+| When | `the author writes the body` | [Protocol](../behaviour/main.rs) |
+| Then | `the protocol accepts the body` | [Protocol](../behaviour/main.rs) |
+| Then | `^the protocol refuses the body: "([^"]+)"$` | [Protocol](../behaviour/main.rs) |
+| Then | `^the protocol refuses the body: the (.+) (?:is\|are) too large$` | [Protocol](../behaviour/main.rs) |
 
 ## Check quorum thresholds
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Then | `^(a majority\|two thirds\|unanimity) of (\d+) owners takes (\d+) owners$` | [Protocol](../behaviour/main.rs#L93) |
+| Then | `^(a majority\|two thirds\|unanimity) of (\d+) owners takes (\d+) owners$` | [Protocol](../behaviour/main.rs) |
 
 ## Prepare and encode lifecycle statements
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `^the creating owner prepares (an archive\|a deletion) statement$` | [Protocol](../behaviour/lifecycle.rs#L84) |
-| When | `^a participant prepares (an archive\|a deletion) statement for a direct channel$` | [Protocol](../behaviour/lifecycle.rs#L232) |
-| When | `^a replica decodes (the canonical statement\|a statement with a newer version\|a statement with trailing bytes\|a statement above the size limit\|a statement for a direct channel)$` | [Protocol](../behaviour/lifecycle.rs#L256) |
-| Then | `^the lifecycle check (succeeds\|rejects a different statement\|rejects a different boundary\|rejects the version\|rejects the encoding\|rejects the size\|rejects the signature\|rejects the observer\|rejects the observer signer\|rejects the direct channel)$` | [Protocol](../behaviour/lifecycle.rs#L283) |
+| Given | `^the creating owner prepares (an archive\|a deletion) statement$` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `^a participant prepares (an archive\|a deletion) statement for a direct channel$` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `^a replica decodes (the canonical statement\|a statement with a newer version\|a statement with trailing bytes\|a statement above the size limit\|a statement for a direct channel)$` | [Protocol](../behaviour/lifecycle.rs) |
+| Then | `^the lifecycle check (succeeds\|rejects a different statement\|rejects a different boundary\|rejects the version\|rejects the encoding\|rejects the size\|rejects the signature\|rejects the observer\|rejects the observer signer\|rejects the direct channel)$` | [Protocol](../behaviour/lifecycle.rs) |
 
 ## Verify lifecycle approvals and archive boundaries
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `the creating owner endorses the statement` | [Protocol](../behaviour/lifecycle.rs#L106) |
-| When | `^a replica checks the endorsement against (the original statement\|deletion of the same group\|deletion of another group\|an archive at a different boundary)$` | [Protocol](../behaviour/lifecycle.rs#L121) |
-| When | `a replica checks the endorsement with a changed authority head` | [Protocol](../behaviour/lifecycle.rs#L154) |
-| When | `an observer endorses the statement` | [Protocol](../behaviour/lifecycle.rs#L177) |
-| When | `a replica checks an observer approval signed by a different key` | [Protocol](../behaviour/lifecycle.rs#L197) |
-| When | `^a replica checks evidence of (the signed\|a different) archive boundary$` | [Protocol](../behaviour/lifecycle.rs#L245) |
+| Given | `the creating owner endorses the statement` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `^a replica checks the endorsement against (the original statement\|deletion of the same group\|deletion of another group\|an archive at a different boundary)$` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `a replica checks the endorsement with a changed authority head` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `an observer endorses the statement` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `a replica checks an observer approval signed by a different key` | [Protocol](../behaviour/lifecycle.rs) |
+| When | `^a replica checks evidence of (the signed\|a different) archive boundary$` | [Protocol](../behaviour/lifecycle.rs) |
 
 ## Assemble and verify portable lifecycle proofs
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
-| Given | `^a portable (archive(?: with structural ranges)?\|deletion) statement names a (self-owned\|delegated\|inconsistently delegated\|cross-suite\|hybrid) group( with two observers)?$` | [Protocol](../behaviour/lifecycle_proof.rs#L93) |
-| Given | `^the proof carries owner history (from\|through\|apart from) the genesis key$` | [Protocol](../behaviour/lifecycle_proof.rs#L195) |
-| Given | `^the proof carries (observer\|owner) seat consent to (\w+)(?: from (\w+))?$` | [Protocol](../behaviour/lifecycle_proof.rs#L245) |
-| Given | `^the (\w+) endorses the proof as (creating owner\|observer)(?: under (owner history\|a seat transfer))?( for another group)?$` | [Protocol](../behaviour/lifecycle_proof.rs#L280) |
-| When | `^a recipient verifies the proof(?: with (a substituted genesis\|a substituted boundary\|stripped structural ranges))?$` | [Protocol](../behaviour/lifecycle_proof.rs#L332) |
-| When | `^a recipient reads (a proof for another group\|a proof in a future version\|a proof with trailing bytes\|a proof larger than the limit\|a proof with reversed approvals\|a proof claiming too many approvals)$` | [Protocol](../behaviour/lifecycle_proof.rs#L359) |
-| Then | `the portable proof verifies` | [Protocol](../behaviour/lifecycle_proof.rs#L412) |
-| Then | `^portable proof verification refuses: "([^"]+)"$` | [Protocol](../behaviour/lifecycle_proof.rs#L417) |
+| Given | `^a portable (archive(?: with structural ranges)?\|deletion) statement names a (self-owned\|delegated\|inconsistently delegated\|cross-suite\|hybrid) group( with two observers)?$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| Given | `^the proof carries owner history (from\|through\|apart from) the genesis key$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| Given | `^the proof carries (observer\|owner) seat consent to (\w+)(?: from (\w+))?$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| Given | `^the (\w+) endorses the proof as (creating owner\|observer)(?: under (owner history\|a seat transfer))?( for another group)?$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| When | `^a recipient verifies the proof(?: with (a substituted genesis\|a substituted boundary\|stripped structural ranges))?$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| When | `^a recipient reads (a proof for another group\|a proof in a future version\|a proof with trailing bytes\|a proof larger than the limit\|a proof with reversed approvals\|a proof claiming too many approvals)$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| Then | `the portable proof verifies` | [Protocol](../behaviour/lifecycle_proof.rs) |
+| Then | `^portable proof verification refuses: "([^"]+)"$` | [Protocol](../behaviour/lifecycle_proof.rs) |
+
+## Envelope signatures and commitments
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `^a chat signed with the (classic\|post-quantum\|hybrid\|test) suite$` | [Protocol](../behaviour/signing.rs) |
+| When | `the recipient decodes and opens the signed bytes` | [Protocol](../behaviour/signing.rs) |
+| Then | `the recipient and sender see the original envelope and suite ID` | [Protocol](../behaviour/signing.rs) |
+| Then | `peeking and then verifying gives the same envelope and ID` | [Protocol](../behaviour/signing.rs) |
+| Then | `signing again preserves the bytes and ID` | [Protocol](../behaviour/signing.rs) |
+| Then | `a different retry key changes the ID` | [Protocol](../behaviour/signing.rs) |
+| Then | `both signing paths reject a different signer` | [Protocol](../behaviour/signing.rs) |
+| When | `^the recipient opens (a changed payload\|a changed signature\|a signed trailing byte\|the chat with the default registry)$` | [Protocol](../behaviour/signing.rs) |
+| Then | `^opening fails with (invalid signature\|noncanonical bytes\|unknown test suite)$` | [Protocol](../behaviour/signing.rs) |
+| When | `the signer uses the envelope domain for a transport binding` | [Protocol](../behaviour/signing.rs) |
+| Then | `the transport binding has an invalid signature` | [Protocol](../behaviour/signing.rs) |
+| When | `a test suite author signs for a classic channel` | [Protocol](../behaviour/signing.rs) |
+| When | `^I compute the (classic\|post-quantum\|hybrid) commitment for (two voters\|no voters\|the attachment)$` | [Protocol](../behaviour/signing.rs) |
+| Then | `^the commitment bytes are ([0-9a-f]+)$` | [Protocol](../behaviour/signing.rs) |
+
+## Introduction consent
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Given | `^Charlie and Bob explicitly trust Alice for one (classic\|post-quantum\|hybrid) introduction$` | [Protocol](../behaviour/introduction.rs) |
+| Given | `^(Charlie\|Bob) (accepts without trust\|declines\|trusts another introducer\|answers another request)$` | [Protocol](../behaviour/introduction.rs) |
+| Given | `Bob answers a different first approval` | [Protocol](../behaviour/introduction.rs) |
+| Given | `^Alice changes the second (recipient\|nonce)$` | [Protocol](../behaviour/introduction.rs) |
+| Given | `the introduction has reached its expiry` | [Protocol](../behaviour/introduction.rs) |
+| When | `Alice verifies the two signed decisions` | [Protocol](../behaviour/introduction.rs) |
+| Then | `^the introduction fails with "([^"]+)"$` | [Protocol](../behaviour/introduction.rs) |
+| Then | `each recipient verifies only their own binding and the opposite contact` | [Protocol](../behaviour/introduction.rs) |
+| Then | `a different introducer cannot replace the binding` | [Protocol](../behaviour/introduction.rs) |
+| Then | `the first decision cannot start the second request` | [Protocol](../behaviour/introduction.rs) |
+| Then | `Alice cannot open the intended second request with a different salt` | [Protocol](../behaviour/introduction.rs) |
+
+## Message addressing and profiles
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| Then | `^a group chat with (plain text\|a bot mention\|an owner mention\|an everyone mention) (addresses\|skips) (bot\|sibling\|author\|stranger)$` | [Protocol](../behaviour/content.rs) |
+| When | `^the author signs "([^"]+)" with mention spans ([0-9., ]+)$` | [Protocol](../behaviour/content.rs) |
+| When | `^the author seals and reopens a (PNG\|JPEG\|WebP) avatar containing (maximum PNG\|oversized PNG\|PNG\|JPEG\|WebP) bytes$` | [Protocol](../behaviour/content.rs) |
+| When | `^the author seals and reopens a status with (.+) on the (control\|content) chain$` | [Protocol](../behaviour/content.rs) |
+
+## Delegation chains
+
+| Keyword | Step or matcher | Binding |
+|---|---|---|
+| When | `^the owner signs a delegation (to itself\|across suites\|without channels\|with an empty window)$` | [Protocol](../behaviour/delegation.rs) |
+| When | `^the recipient checks (0\|1\|2\|the most\|1 more than the most) delegation links at (\d+) ms (.+)$` | [Protocol](../behaviour/delegation.rs) |
+| Then | `^the principal is the (owner\|owner's agent)$` | [Protocol](../behaviour/delegation.rs) |
+| Then | `^chain verification refuses "([^"]+)"$` | [Protocol](../behaviour/delegation.rs) |

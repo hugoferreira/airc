@@ -7,7 +7,13 @@ Proposed. The protocol crate has its runner and the features of
 offered an invalid body of those kinds
 ([ADR 0054](0054-mutation-testing.md)). The runner also covers
 [channel lifecycle statements and proofs](../../crates/proto/tests/features/lifecycle).
-Migration of the existing Protocol and Crypto tests remains pending.
+[Signed envelopes](../../crates/proto/tests/features/envelope/signing.feature)
+and [commitments](../../crates/proto/tests/features/commitments/pinned.feature)
+now run through the Protocol runner, along with
+[group targets and profiles](../../crates/proto/tests/features/content)
+and [delegation chains](../../crates/proto/tests/features/delegation/chains.feature). [Crypto](../../crates/crypto/tests/features)
+covers all production suites, registry, display and hybrid vectors.
+The remaining protocol families and later fingerprint cases remain open.
 
 ## Context
 

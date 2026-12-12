@@ -8,6 +8,19 @@ use crate::typography::Typography;
 use crate::{identifiers, syntax, theme};
 use theme::{MUTED, SURFACE, TEXT, accent};
 
+mod plain;
+pub(crate) use plain::plain_text;
+
+fn options() -> Options {
+    Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES
+}
+
+fn split_underline(text: &str) -> Option<(&str, &str, &str)> {
+    let (before, marked) = text.split_once("++")?;
+    let (value, after) = marked.split_once("++")?;
+    (!value.trim().is_empty()).then_some((before, value, after))
+}
+
 /// The label of a link in the text of a laid-out message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Link {
@@ -180,8 +193,7 @@ fn render<'a>(
     typography: &Typography,
     addressed: &'a [String],
 ) -> Renderer<'a> {
-    let options =
-        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
+    let options = options();
     let checklists = if highlighting.is_some() && text.contains('[') {
         checklists(text, options)
     } else {
@@ -218,7 +230,7 @@ fn render<'a>(
                     run.push(&value, text.get(range).unwrap_or_default(), mark);
                 }
             }
-            Event::Code(value) => view.write_code(&value),
+            Event::Code(value) => view.inline_code(&value),
             Event::SoftBreak => view.paragraph_break(),
             Event::HardBreak => view.line_break(1),
             Event::Html(value) | Event::InlineHtml(value) => view.write(&value, view.style()),
@@ -666,6 +678,20 @@ impl<'a> Renderer<'a> {
         identifiers::append(&mut self.job, &theme::literal_text(text, true), &style);
     }
 
+    fn inline_code(&mut self, text: &str) {
+        use crate::forge::Kind;
+
+        // Only a whole commit or file reference. Keep commands and link labels literal.
+        if self.links.is_empty()
+            && let Some((url, kind @ (Kind::Commit | Kind::File))) =
+                self.forge.and_then(|forge| forge.destination(text))
+        {
+            self.write_link(text, url, Some(kind), &self.code_style());
+        } else {
+            self.write_code(text);
+        }
+    }
+
     fn write_code(&mut self, text: &str) {
         let style = self.code_style();
         if text.contains('\t') {
@@ -779,10 +805,7 @@ impl<'a> Renderer<'a> {
         }
         let style = self.style();
         if !escaped {
-            while let Some((before, marked)) = text.split_once("++")
-                && let Some((value, after)) = marked.split_once("++")
-                && !value.trim().is_empty()
-            {
+            while let Some((before, value, after)) = split_underline(text) {
                 self.plain(before, style.clone());
                 self.write(
                     value,
@@ -815,45 +838,54 @@ impl<'a> Renderer<'a> {
             if range.start > 0 {
                 self.words(&text[..range.start], style.clone());
             }
-            self.flush_break();
-            let offset = self.job.text.len();
-            if forge.is_some() {
-                // Room for the icon, which the body paints over this space:
-                // about one em wide.
-                self.write(
-                    FORGE_ICON_SPACE,
-                    TextFormat {
-                        color: accent(),
-                        extra_letter_spacing: style.font_id.size * 0.3,
-                        ..style.clone()
-                    },
-                );
-            }
-            let label = &text[range.clone()];
-            let format = TextFormat {
-                color: accent(),
-                underline: Stroke::new(1.0, accent()),
-                ..style.clone()
-            };
-            if forge.is_some() && label.contains('/') {
-                // One font for a reference that names its repository: the
-                // underline of each section follows its own font, so a
-                // monospace hash inside it would step the line.
-                self.flush_break();
-                self.job.append(&theme::literal(label, true), 0.0, format);
-            } else {
-                self.write(label, format);
-            }
-            self.targets.push(Link {
-                label: offset..self.job.text.len(),
-                url,
-                forge,
-            });
+            self.write_link(&text[range.clone()], url, forge, &style);
             text = &text[range.end..];
         }
         if !text.is_empty() {
             self.words(text, style);
         }
+    }
+
+    fn write_link(
+        &mut self,
+        label: &str,
+        url: String,
+        forge: Option<crate::forge::Kind>,
+        style: &TextFormat,
+    ) {
+        self.flush_break();
+        let offset = self.job.text.len();
+        if forge.is_some() {
+            // Room for the icon, which the body paints over this space:
+            // about one em wide.
+            self.write(
+                FORGE_ICON_SPACE,
+                TextFormat {
+                    color: accent(),
+                    extra_letter_spacing: style.font_id.size * 0.3,
+                    ..style.clone()
+                },
+            );
+        }
+        let format = TextFormat {
+            color: accent(),
+            underline: Stroke::new(1.0, accent()),
+            ..style.clone()
+        };
+        if forge.is_some() && label.contains('/') {
+            // One font for a reference that names its repository: the
+            // underline of each section follows its own font, so a
+            // monospace hash inside it would step the line.
+            self.flush_break();
+            self.job.append(&theme::literal(label, true), 0.0, format);
+        } else {
+            self.write(label, format);
+        }
+        self.targets.push(Link {
+            label: offset..self.job.text.len(),
+            url,
+            forge,
+        });
     }
 
     /// Writes text that holds no link, with each mention in it marked.
@@ -1215,6 +1247,61 @@ Another list:
         };
         assert_eq!(families(repository), [egui::FontFamily::Proportional]);
         assert_eq!(families(bare), [egui::FontFamily::Monospace]);
+    }
+
+    #[test]
+    fn inline_forge_links_require_a_whole_reference_and_a_forge() {
+        let ctx = egui::Context::default();
+        let forge = crate::forge::Forge::new(&airc_api::api::Forge {
+            provider: airc_api::api::ForgeProvider::Github,
+            base_url: "https://github.com".to_owned(),
+            repository: Some("hugoferreira/airc".to_owned()),
+        })
+        .unwrap();
+        let source = "Trace proof receipt from `765d0114`. `git show 765d0114` `765d0114.` \
+            `12345678` `https://example.org` `src/lib.rs:9` `cat src/lib.rs:9` \
+            [`765d0114` and `src/lib.rs:9`](https://explicit.test)";
+        for setting in [None, Some(&forge)] {
+            let layout = layout_message(
+                &ctx,
+                None,
+                setting,
+                source,
+                500.0,
+                &Typography::default(),
+                &[],
+            );
+            let [Part::Text(text)] = layout.parts.as_slice() else {
+                panic!("expected a single text part");
+            };
+            let (explicit, inferred) = text.links.split_last().unwrap();
+            assert_eq!(explicit.url, "https://explicit.test");
+            if setting.is_some() {
+                let [commit, file] = inferred else {
+                    panic!("expected a commit and a file link")
+                };
+                assert_eq!(file.forge, Some(crate::forge::Kind::File));
+                assert_eq!(
+                    file.url,
+                    "https://github.com/hugoferreira/airc/blob/HEAD/src/lib.rs#L9"
+                );
+                assert_eq!(
+                    &text.job.text[file.label.clone()],
+                    format!("{FORGE_ICON_SPACE}src/lib.rs:9")
+                );
+                assert_eq!(
+                    commit.url,
+                    "https://github.com/hugoferreira/airc/commit/765d0114"
+                );
+                assert_eq!(commit.forge, Some(crate::forge::Kind::Commit));
+                assert_eq!(
+                    &text.job.text[commit.label.clone()],
+                    format!("{FORGE_ICON_SPACE}765d0114")
+                );
+            } else {
+                assert!(inferred.is_empty());
+            }
+        }
     }
 
     #[test]

@@ -1,12 +1,11 @@
+use super::*;
 use airc_proto::lifecycle::{
-    ArchiveBoundary, ArchiveStructuralRange, LifecycleApproval, LifecycleApprover,
-    LifecycleAuthorityHead, LifecycleEvidence, LifecycleProof, LifecycleSeatTransfer,
-    LifecycleStatement, SeatTransferStatement,
+    ArchiveBoundary, ArchiveStructuralRange, DeletionClaim, LifecycleApproval, LifecycleApprover,
+    LifecycleAuthorityHead, LifecycleEvidence, LifecycleExchange, LifecycleProof,
+    LifecycleSeatTransfer, LifecycleStatement, SeatTransferStatement,
 };
 use airc_proto::migration::{MigrationHead, MigrationHistory};
 use airc_proto::owner::{OwnerChange, OwnerRecord, RecoveryPolicy, VerifiedOwnerHistory};
-
-use super::*;
 
 #[derive(Default)]
 pub(super) struct Example {
@@ -22,6 +21,7 @@ pub(super) struct Example {
     outcome: Option<Result<(), Error>>,
     history_archives: Option<(airc_node::HistoryExport, airc_node::HistoryExport)>,
     queued_history: Option<airc_node::OutboundDatagram>,
+    latest_claim_ms: Option<u64>,
 }
 
 #[given(
@@ -374,10 +374,11 @@ fn package_lifecycle(s: &mut Scenario, include_history: String, label: String) {
     example.portable = Some(bytes);
 }
 
-#[when(regex = r"^(\w+) records received lifecycle evidence$")]
+#[when(regex = r"^(?:(\w+)|the mailbox) records received lifecycle evidence$")]
 fn record_lifecycle_evidence(s: &mut Scenario, actor: String) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel();
-    let node = c.world.node(&c.participants[&actor].0);
+    let node = c.world.node(&peer);
     while let Some((channel, proof)) = node.take_lifecycle_candidate() {
         let receipt = node.prepare_lifecycle_receipt(&channel, &proof).unwrap();
         receipt.authority.unwrap();
@@ -528,7 +529,7 @@ fn receipt_repeat(s: &mut Scenario) {
 }
 
 #[then(
-    regex = r#"^the replica for (\w+) (holds no selected lifecycle proof|selects "([^"]+)"|awaits history for "([^"]+)"|holds no pending archive)$"#
+    regex = r#"^the (?:replica for (\w+)|mailbox) (holds no selected lifecycle proof|selects "([^"]+)"|awaits history for "([^"]+)"|holds no pending archive)$"#
 )]
 fn received_decision(
     s: &mut Scenario,
@@ -537,8 +538,9 @@ fn received_decision(
     selected: String,
     pending: String,
 ) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel.as_mut().unwrap();
-    let node = c.world.node(&c.participants[&actor].0);
+    let node = c.world.node(&peer);
     if result == "holds no pending archive" || !pending.is_empty() {
         let expected = (!pending.is_empty()).then(|| s.lifecycle.proofs[&pending].as_slice());
         assert_eq!(node.pending_lifecycle_archive(&c.id), expected);
@@ -549,9 +551,10 @@ fn received_decision(
 }
 
 #[then(
-    regex = r#"^the replica for (\w+) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$"#
+    regex = r#"^the (?:replica for (\w+)|mailbox) selects the lower archive commitment of "([^"]+)" and "([^"]+)"$"#
 )]
 fn lowest_archive(s: &mut Scenario, actor: String, a: String, b: String) {
+    let peer = s.replica_peer(&actor).clone();
     let c = s.channel.as_mut().unwrap();
     let choices = [&s.lifecycle.proofs[&a], &s.lifecycle.proofs[&b]];
     let expected = choices
@@ -565,11 +568,32 @@ fn lowest_archive(s: &mut Scenario, actor: String, a: String, b: String) {
         })
         .unwrap();
     assert_eq!(
-        c.world
-            .node(&c.participants[&actor].0)
-            .lifecycle_proof(&c.id),
+        c.world.node(&peer).lifecycle_proof(&c.id),
         Some(expected.as_slice())
     );
+}
+
+#[then(regex = r#"^(\w+) reads "([^"]+)" exactly when "([^"]+)" is selected$"#)]
+fn archive_read(s: &mut Scenario, actor: String, message: String, archive: String) {
+    let c = s.channel.as_mut().unwrap();
+    let (peer, identity) = &c.participants[&actor];
+    let node = c.world.node(peer);
+    let selected = node.lifecycle_proof(&c.id).expect("a selected archive");
+    let expected = selected == s.lifecycle.proofs[&archive];
+    if expected {
+        c.check_text(&actor, &message, &message);
+    } else {
+        assert!(item(&mut c.world, peer, identity, &c.id, &c.messages[&message]).is_none());
+    }
+}
+
+#[when(regex = r"^(?:(\w+)|the mailbox) purges retired history$")]
+fn purge_history(s: &mut Scenario, actor: String) {
+    let peer = s.replica_peer(&actor).clone();
+    let node = s.channel().world.node(&peer);
+    assert!(node.has_retired_history());
+    node.purge_retired_history();
+    assert!(!node.has_retired_history());
 }
 
 #[given("the earlier detached lifecycle transfers are set aside")]
@@ -961,6 +985,34 @@ fn structural_archive_entry(s: &mut Scenario, actor: String, message: String, si
     }
 }
 
+#[when(regex = r"^(\w+) starts synchronization with (\w+)$")]
+fn start_sync(s: &mut Scenario, sender: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&sender].0);
+    assert!(node.take_outbound().is_empty());
+    node.sync(&c.participants[&receiver].0, now).unwrap();
+}
+
+#[then(regex = r"^(\w+) has queued no lifecycle frames for (\w+)$")]
+fn no_lifecycle_frames(s: &mut Scenario, sender: String, receiver: String) {
+    let c = s.channel();
+    let peer = &c.participants[&receiver].0;
+    let frames = c.world.node(&c.participants[&sender].0).take_outbound();
+    let mut sync = false;
+    for frame in frames {
+        let datagram = frame.datagram;
+        if datagram.to == *peer {
+            assert!(!LifecycleExchange::recognizes(&datagram.bytes));
+            sync |= matches!(
+                Wire::from_bytes(&datagram.bytes),
+                Ok(Wire::Sync { reply: false, .. })
+            );
+        }
+    }
+    assert!(sync, "expected a sync request to {receiver}");
+}
+
 #[then(regex = r"^(\w+) has (a|no) report from (\w+) for the selected proof$")]
 fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: String) {
     let c = s.channel();
@@ -975,6 +1027,29 @@ fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: Strin
     assert!(!reports(now + 60_000));
 }
 
+#[when(regex = r"^(\w+) checks for an archive to report to (\w+)$")]
+fn send_archive_claim(s: &mut Scenario, actor: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let peer = c.participants[&receiver].0.clone();
+    let node = c.world.node(&c.participants[&actor].0);
+    node.send_archive_claim(&c.id, &c.participants[&actor].1, &[peer].into(), now);
+}
+
+#[then(regex = r"^(\w+) has (an|no) archive claim from (\w+)$")]
+fn archive_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&actor].0);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let claims = |at| {
+        node.archive_claim_peers(proof, at)
+            .any(|peer| peer == &c.participants[&sender].0)
+    };
+    assert_eq!(claims(now), expected == "an");
+    assert!(!claims(now + 60_000));
+}
+
 #[when(regex = r"^(\w+) completes local purge and sends a deletion claim to (\w+)$")]
 fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
     let c = s.channel();
@@ -985,9 +1060,17 @@ fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
     node.send_deletion_claim(&c.id, &c.participants[&actor].1, &[peer].into(), now);
 }
 
-#[then(regex = r"^(\w+) has (a|no) deletion claim from (\w+)$")]
-fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
-    let c = s.channel();
+#[then(
+    regex = r"^(\w+) has (a|no) deletion claim from (\w+)( until one minute after the latest issue time)?$"
+)]
+fn deletion_claim(
+    s: &mut Scenario,
+    actor: String,
+    expected: String,
+    sender: String,
+    lifetime: String,
+) {
+    let c = s.channel.as_mut().unwrap();
     let now = c.world.now_ms;
     let node = c.world.node(&c.participants[&actor].0);
     let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
@@ -996,7 +1079,13 @@ fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: Str
             .any(|peer| peer == &c.participants[&sender].0)
     };
     assert_eq!(claims(now), expected == "a");
-    assert!(!claims(now + 60_000));
+    if lifetime.is_empty() {
+        assert!(!claims(now + 60_000));
+    } else {
+        let expires = s.lifecycle.latest_claim_ms.unwrap() + 60_000;
+        assert!(claims(expires - 1));
+        assert!(!claims(expires));
+    }
 }
 
 #[when(
@@ -1010,7 +1099,7 @@ fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: St
     let node = c.world.node(&to);
     let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
     let (secret, signer) = key(&actor);
-    let mut claim = airc_proto::lifecycle::DeletionClaim {
+    let mut claim = DeletionClaim {
         proof: proof.clone(),
         signer,
         transport: airc_proto::TransportKind::InMemory,
@@ -1033,4 +1122,40 @@ fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: St
     }
     let bytes = claim.sign(&secret, node.registry()).unwrap();
     node.handle(&airc_net::Datagram { from, to, bytes }, now);
+}
+
+#[when(
+    regex = r"^(\w+) receives (\w+)'s deletion (claim twice|claims in issue order|claims in reverse order)$"
+)]
+fn deliver_claims(s: &mut Scenario, receiver: String, sender: String, order: String) {
+    let c = s.channel();
+    let (from, signer) = &c.participants[&sender];
+    let to = &c.participants[&receiver].0;
+    let take_claim = |node: &mut Node| {
+        node.take_outbox()
+            .into_iter()
+            .find(|d| d.to == *to && DeletionClaim::recognizes(&d.bytes))
+            .expect("a signed deletion claim")
+    };
+    let original = take_claim(c.world.node(from));
+    let latest = if order == "claim twice" {
+        original.clone()
+    } else {
+        c.world.advance_to(c.world.now_ms + 1);
+        let now = c.world.now_ms;
+        let node = c.world.node(from);
+        node.send_deletion_claim(&c.id, signer, &[to.clone()].into(), now);
+        take_claim(node)
+    };
+    let issued = c.world.now_ms;
+    let (first, second) = if order == "claims in issue order" {
+        (original, latest)
+    } else {
+        (latest, original)
+    };
+    c.world.node(to).handle(&first, issued);
+    // Keep both claims valid through the second delivery.
+    c.world.advance_to(issued + 1);
+    c.world.node(to).handle(&second, issued + 1);
+    s.lifecycle.latest_claim_ms = Some(issued);
 }

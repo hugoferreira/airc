@@ -267,15 +267,33 @@ impl Panel {
                     }
                 });
             }
-            if deleted && status.deletion_claim_peers.is_empty() {
-                ui.label(caption("No recent signed deletion claims at last refresh."));
-            } else if deleted {
-                ui.collapsing(format!("Signed deletion claims at last refresh ({})", status.deletion_claim_peers.len()), |ui| {
-                    ui.label(caption("These peers claimed to have applied this deletion in the preceding minute. Signed claims cannot establish erasure."));
-                    for peer in &status.deletion_claim_peers {
-                        ui.monospace(literal(peer, false));
-                    }
-                });
+            let (action, claims, detail) = if deleted {
+                (
+                    "deletion",
+                    &status.deletion_claim_peers,
+                    "These peers claimed to have applied this deletion in the preceding minute. Signed claims cannot establish erasure.",
+                )
+            } else {
+                (
+                    "archive",
+                    &status.archive_claim_peers,
+                    "These peers claimed to have applied this archive boundary in the preceding minute.",
+                )
+            };
+            if claims.is_empty() {
+                ui.label(caption(format!(
+                    "No recent signed {action} claims at last refresh."
+                )));
+            } else {
+                ui.collapsing(
+                    format!("Signed {action} claims at last refresh ({})", claims.len()),
+                    |ui| {
+                        ui.label(caption(detail));
+                        for peer in claims {
+                            ui.monospace(literal(peer, false));
+                        }
+                    },
+                );
             }
         }
         if !can_manage || deleted {

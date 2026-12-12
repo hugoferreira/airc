@@ -558,6 +558,14 @@ impl<'a> Outlined<'a> {
                     outline(&[(8., 4.), (16.5, 12.), (8., 20.)]);
                 }
             }
+            Icon::NewTask => {
+                // A clipboard with a check beneath the clip.
+                outline(&rect(4., 4.5, 20., 21.));
+                let clip = rect(8.5, 2.5, 15.5, 7.);
+                fill(&clip, bg);
+                draw(&clip);
+                line(&[(7.5, 13.), (10.8, 16.3), (16.8, 10.3)]);
+            }
             Icon::Send => {
                 self.line(&[(3.75, 12.25), (12., 4.), (20.25, 12.25)]);
                 self.line(&[(12., 4.5), (12., 21.)]);

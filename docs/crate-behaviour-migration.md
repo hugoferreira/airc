@@ -112,9 +112,13 @@ needs crate-internal access, and point the runner at the same feature
 directory. Each ADR names which applies.
 
 Keep one `step_catalog.md` in each crate's `tests/features/` directory.
-Group steps by the action or observation they express and link to their
-bindings. The catalog lets authors find an existing matcher before
-adding a step.
+Group steps by action or observation so authors can find an existing
+matcher before adding a step. Link each matcher to its Rust source file
+without a line anchor so edits above the binding leave the catalog
+unchanged. Use the `catalog_path` from the
+[step inventory](../scripts/step-inventory.py) as the relative link target.
+The inventory uses line and column numbers to match compiled steps to
+their definitions.
 
 Each crate that runs features takes `airc-testing` as a development
 dependency, under the name `cucumber`, and no direct `cucumber` or
@@ -133,7 +137,7 @@ hand and leaves the secrets out.
 Tokio entry points, and the step-argument parsing that more than one
 test target uses (`arguments::names`, `arguments::quoted`,
 `arguments::rows`). The
-CLI, Daemon, Node, Protocol, Runtime, State and Store runners use it.
+CLI, Crypto, Daemon, Keys, Node, Protocol, Runtime, State and Store runners use it.
 Step definitions, scenario state, fixtures,
 boundary observations, and domain assertions stay in their owning
 crates. A helper moves into `airc-testing` once a second test target
@@ -144,6 +148,17 @@ needs it.
 [CLI runner: `scenarios`](../crates/cli/tests/cli/behaviour/gherkin.rs)
 
 ## Migration records
+
+### Keys
+
+[ADR 0042](adr/0042-keys-behaviour-tests.md#verification) maps the
+11 original tests to six features and the concurrent upgrade check.
+The post-quantum retry adds an example to the same credential move
+outline. The wrong storage mode failed at the feature line with the
+actual mode. In a local debug build the target went from 0.79 s to
+3.11 s for 31 scenarios and the concurrency test. The features have
+251 lines and the bindings 442, excluding the shared file fixtures.
+
 
 Each crate adds a subsection here with the records from step 6.
 
@@ -694,14 +709,45 @@ a zero limit, timeout, and clearing a queue with an active send. The
 one-place scenario reuses the two-place scenario's steps. A paused
 clock and transport acknowledgements give distinct observations of
 admission, completion, and cancellation. The original outbox test
-moved to this feature. The journal tests still run in Rust.
+moved to this feature. The journal families now run in 55 scenarios.
+[Journal evidence](adr/0045-runtime-behaviour-tests.md#journal-evidence)
+records the assertion map, backed by 236 feature lines and 864 binding
+lines. The additional rehearsal rows reuse the lock and directory
+observations. Before migration the Runtime library took 2.00 s locally. The combined integration target took 15.14 s including a real compaction retry delay.
 [Outbox feature](../crates/runtime/tests/features/outbox/admission.feature) ·
 [ADR 0045 evidence](adr/0045-runtime-behaviour-tests.md#outbox-evidence)
+
+### Crypto
+
+[ADR 0053](adr/0053-proto-and-crypto-behaviour-tests.md) moves the ten
+Classic, registry and display tests and six hybrid tests to 40 scenarios.
+The suite rows reuse the signing, KEM and encryption steps. The RFC and
+X-Wing fixtures remain independent inputs. The generated scalar check,
+export tool, measurements and later fingerprint tests stay in Rust.
+The six features have 160 lines and the bindings 378. The new runner took
+0.74 s locally. The baseline unit tests took 0.01 s and the hybrid
+target included the generated scalar check.
 
 ### Protocol
 
 [ADR 0053](adr/0053-proto-and-crypto-behaviour-tests.md), started on
-2026-12-10 with body validation. The existing tests are not yet moved.
+2026-12-10 with body validation. Nine envelope tests and both
+commitment tests have moved. Twelve signing scenarios cover strict
+decoding, sender and receiver agreement, peeking, retry keys, author,
+domain, suite and tampering. Nine commitment rows preserve the existing
+Classic pins and record the current bytes for two more suites with
+the same synthetic inputs. These new pins detect drift within this
+implementation. Wrong expectations reported `Crypto(InvalidSignature)`
+at `signing.feature:27` and the computed digest at `pinned.feature:8`.
+The 65 new feature lines use 243 lines of bindings. The local behaviour
+target went from 2.26 s to 2.61 s.
+
+Six more native tests moved to 47 scenarios covering addressing, span
+boundaries, profiles and delegation. The existing message-size outline
+also covers the oversized text assertion. The new cases check ordered
+overlap, mismatched avatar formats and both sides of the chain limit.
+The [introduction scenarios](adr/0078-private-references-and-introductions.md#verification)
+are separate from the migration.
 
 - **First family.** `tests/features/body/`: the stateless rules of the
   bodies, in eight features with 63 rules and 336 scenarios. A

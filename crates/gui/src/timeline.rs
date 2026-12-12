@@ -1,5 +1,6 @@
 use std::collections::{HashMap, hash_map::Entry};
 use std::ops::Range;
+use std::time::Duration;
 
 use airc_api::api::{HistoryPage, Message, MessageActivity, MessageKind};
 use egui::{Align2, FontId, Rangef, Rect, ScrollArea, Stroke, Ui, vec2};
@@ -20,6 +21,7 @@ const GROUPED_ESTIMATE: f32 = 36.0;
 const DAY_HEIGHT: f32 = 38.0;
 const NEW_HEIGHT: f32 = 30.0;
 const OVERSCAN: f32 = 160.0;
+const HIGHLIGHT: Duration = Duration::from_secs(2);
 
 pub(crate) struct Timeline {
     /// The page as received, used for paging and acknowledgements.
@@ -33,7 +35,7 @@ pub(crate) struct Timeline {
     offsets: Vec<f32>,
     width: f32,
     fence_width: f32,
-    max_fence_height: f32,
+    viewport_height: f32,
     scale: f32,
     /// The palette generation the cached layouts were coloured with.
     palette: u64,
@@ -43,10 +45,15 @@ pub(crate) struct Timeline {
     /// Whether the newest message of the page lies wholly below the view.
     pub below: bool,
     jump: Option<Jump>,
-    highlight: Option<String>,
+    /// The destination remains the menu target after its tint expires.
+    target: Option<String>,
+    /// Keep expired deadlines until the row leaves the page so a refresh
+    /// or a second scroll past the same message cannot restart its tint.
+    highlight_until: HashMap<String, f64>,
     /// In a thread pane, the message the thread starts with. A reply to it
     /// shows no link back to it.
     pub thread_root: Option<String>,
+    docked_thread: bool,
     start_at_end: bool,
     /// Set when a new page arrives while the view is at the end: the next
     /// frame places the view at the new end before drawing, so rows that
@@ -95,7 +102,7 @@ impl Default for Timeline {
             offsets: vec![0.0],
             width: 0.0,
             fence_width: 0.0,
-            max_fence_height: 0.0,
+            viewport_height: 0.0,
             scale: 0.0,
             palette: crate::theme::generation(),
             next_offset: None,
@@ -103,8 +110,10 @@ impl Default for Timeline {
             at_end: true,
             below: false,
             jump: None,
-            highlight: None,
+            target: None,
+            highlight_until: HashMap::new(),
             thread_root: None,
+            docked_thread: false,
             start_at_end: true,
             pin_end: false,
             watched: false,
@@ -151,7 +160,8 @@ impl Timeline {
         self.reindex();
         self.next_offset = None;
         self.jump = None;
-        self.highlight = None;
+        self.target = None;
+        self.highlight_until.clear();
         self.state = None;
         self.below = false;
         self.start_at_end = at_end;
@@ -244,6 +254,8 @@ impl Timeline {
                 .map_or(order.len(), |(index, _)| index);
             (index, intra)
         });
+        self.highlight_until
+            .retain(|id, _| page.items.iter().any(|item| item.id == *id));
         self.page = Some(page);
         self.activity = activity;
         self.order = order;
@@ -261,6 +273,15 @@ impl Timeline {
         self.reindex();
     }
 
+    /// Moving a thread to or from the side pane changes wrapping even
+    /// when the two containers have the same width.
+    pub(crate) fn set_docked_thread(&mut self, docked: bool) {
+        if self.docked_thread != docked {
+            self.docked_thread = docked;
+            self.invalidate_layout();
+        }
+    }
+
     pub(crate) fn mark_layout(&mut self, update: LayoutUpdate<'_>) {
         if let Some(page) = &self.page {
             for message in &page.items {
@@ -273,7 +294,7 @@ impl Timeline {
 
     pub(crate) fn menu_target(&self) -> Option<&str> {
         let page = self.page.as_ref()?;
-        self.highlight
+        self.target
             .as_ref()
             .and_then(|id| page.items.iter().find(|item| &item.id == id))
             .filter(|item| {
@@ -313,12 +334,13 @@ impl Timeline {
     }
 
     pub fn jump_to(&mut self, id: String) {
-        self.highlight = Some(id.clone());
+        self.highlight_until.remove(&id);
+        self.target = Some(id.clone());
         self.jump = Some(Jump::Message(id));
     }
 
     pub fn jump_latest(&mut self) {
-        self.highlight = None;
+        self.target = None;
         self.jump = Some(Jump::End);
     }
 
@@ -363,8 +385,9 @@ impl Timeline {
         let message = &page.items[source_index];
         let layout = RowLayout {
             width: self.width,
+            docked_thread: self.docked_thread,
             fence_width: self.fence_width,
-            max_fence_height: self.max_fence_height,
+            max_fence_height: (self.viewport_height / 3.0).floor(),
             channel: previews.map(|view| view.channel),
             continued: self.chronology[source_index].continued,
             zone: &self.zone,
@@ -533,7 +556,12 @@ impl Timeline {
             self.invalidate_layout();
         }
         let viewport_height = ui.available_height();
-        self.max_fence_height = (viewport_height / 3.0).floor();
+        // The composer can claim space after the first frame. Pin before
+        // painting so the last row and its hit targets move together.
+        if self.viewport_height != viewport_height {
+            self.viewport_height = viewport_height;
+            self.pin_end |= self.at_end && self.jump.is_none();
+        }
         if (self.at_end && self.jump.is_none()) || self.start_at_end {
             self.measure_end(ui, viewport_height, names, previews.as_ref());
         }
@@ -605,7 +633,10 @@ impl Timeline {
                     let row = &self.rows[&item.position];
                     let rect = Rect::from_min_size(top_left, vec2(width, row.height));
                     if rect.intersects(ui.clip_rect()) {
-                        let highlighted = self.highlight.as_ref() == Some(&item.id);
+                        let targeted = self.target.as_ref() == Some(&item.id)
+                            || (item.addressed && item.position > page.cursor);
+                        let highlighted =
+                            targeted && highlight_visible(ui, &mut self.highlight_until, &item.id);
                         action = row
                             .show(ui, rect, item, can, highlighted, previews.as_mut())
                             .or(action);
@@ -660,6 +691,24 @@ impl Timeline {
         self.below = rows > 0 && self.offsets[rows - 1] >= top + output.inner_rect.height();
         output.inner
     }
+}
+
+/// Start the timer on the first focused frame that actually draws the row.
+fn highlight_visible(ui: &Ui, deadlines: &mut HashMap<String, f64>, id: &str) -> bool {
+    let (now, focused) = ui.input(|input| (input.time, input.focused));
+    let remaining = if let Some(&until) = deadlines.get(id) {
+        if now >= until {
+            return false;
+        }
+        Duration::from_secs_f64(until - now)
+    } else if focused {
+        deadlines.insert(id.to_owned(), now + HIGHLIGHT.as_secs_f64());
+        HIGHLIGHT
+    } else {
+        return true;
+    };
+    ui.ctx().request_repaint_after(remaining);
+    true
 }
 
 /// The id of the button that returns a timeline to its newest message.

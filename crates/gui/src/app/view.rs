@@ -32,6 +32,10 @@ pub(super) fn activity_fills_workspace(width: f32) -> bool {
 impl Chat {
     pub(super) fn paint_workspace(&mut self, ui: &mut Ui, ctx: &Context) -> Vec<Action> {
         let mut actions = Vec::new();
+        self.app.timeline.watched = false;
+        if let Some(thread) = &mut self.app.thread {
+            thread.timeline.watched = false;
+        }
         self.top_bar(ui, &mut actions);
         let width = ctx.content_rect().width();
         self.left_navigation(ui, width, &mut actions);
@@ -56,7 +60,7 @@ impl Chat {
                 .default_size((width * 0.32).clamp(320.0, 410.0))
                 .size_range(300.0..=width * 0.5)
                 .frame(theme::panel(BACKGROUND, 10, 8))
-                .show(ui, |ui| self.thread_panel(ui, &mut actions));
+                .show(ui, |ui| self.thread_panel(ui, &mut actions, true));
         }
         if !activity
             && !participant
@@ -91,7 +95,7 @@ impl Chat {
                 .default_width((width - 90.0).clamp(285.0, 425.0))
                 .default_height((ctx.content_rect().height() - 96.0).max(360.0))
                 .anchor(egui::Align2::RIGHT_TOP, [-12.0, 50.0])
-                .show(ctx, |ui| self.thread_panel(ui, &mut actions));
+                .show(ctx, |ui| self.thread_panel(ui, &mut actions, false));
         }
         if !activity
             && !participant
@@ -106,6 +110,23 @@ impl Chat {
                 .default_height(420.0)
                 .anchor(egui::Align2::RIGHT_TOP, [-12.0, 61.0])
                 .show(ctx, |ui| self.inspector(ui, &mut actions));
+        }
+
+        // Wide and narrow layouts paint the two timelines in opposite orders.
+        if self.app.timeline.watched
+            && let Some(page) = &self.app.timeline.page
+            && let Some(last) = page.items.last()
+            && let Some(stream) = &self.app.stream
+        {
+            let mut position = last.position.max(page.cursor);
+            if let Some(thread) = &self.app.thread
+                && thread.key.stream == *stream
+            {
+                position = thread.read_through(position);
+            }
+            if position > page.cursor {
+                actions.push(Action::Ack(stream.clone(), position));
+            }
         }
 
         let pending = self.app.pending_write.is_some();
@@ -401,12 +422,18 @@ impl Chat {
         }
     }
 
-    fn thread_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    fn thread_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, docked: bool) {
         let can_write = self.app.can_write();
         let people = self.app.people();
         let revise = self.app.revise_permissions();
         if let Some(thread) = &mut self.app.thread {
+            thread.timeline.set_docked_thread(docked);
             thread.revise = revise;
+            if let Some(page) = &mut thread.timeline.page
+                && let Some(main) = &self.app.timeline.page
+            {
+                page.cursor = main.cursor;
+            }
             let draft = thread.root.as_ref().map(|root| {
                 self.app
                     .drafts
@@ -686,6 +713,7 @@ impl Chat {
                     &people,
                     enabled,
                     can_write,
+                    can_write && group && stream.sub.is_none(),
                     &hint,
                     reply_disabled,
                     focus,
@@ -781,6 +809,7 @@ impl Chat {
         }
         let can = message::Permissions {
             write: can_write,
+            request_task: can_write && group && self.app.pending_write.is_none(),
             watch: self.app.can_watch_timeline(),
             unread: self.app.online,
             revising: self.app.revise_permissions(),
@@ -819,13 +848,6 @@ impl Chat {
             && self.app.modal.is_none()
             && !self.app.finder.open
             && ui.input(|input| input.focused);
-        if self.app.timeline.watched
-            && let Some(page) = &self.app.timeline.page
-            && let Some(last) = page.items.last()
-            && last.position > page.cursor
-        {
-            actions.push(Action::Ack(last.position));
-        }
     }
 
     /// The certified boundary of the open channel: where its conversation

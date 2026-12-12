@@ -234,21 +234,3 @@ secret_bytes!(
     /// AEAD key or KEM shared secret.
     SymmetricKey
 );
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_writes_each_byte_as_two_lowercase_digits() {
-        for len in [0, 1, 32, 63, 64, 65, 2049] {
-            let bytes: Vec<u8> = (0..len).map(|i| (i * 37 % 256) as u8).collect();
-            let mut expected = String::new();
-            for byte in &bytes {
-                fmt::Write::write_fmt(&mut expected, format_args!("{byte:02x}")).unwrap();
-            }
-            let key = PublicKey::new(SuiteId(3), bytes);
-            assert_eq!(key.to_string(), format!("0003:{expected}"));
-        }
-    }
-}

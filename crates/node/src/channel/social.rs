@@ -11,8 +11,8 @@ use super::{Channel, Positioned, Reader};
 /// the channel.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CardChange {
-    /// The author's first readable card in the channel: the first sign of
-    /// a participant that joined.
+    /// The author's first readable card in the channel. A participant
+    /// can publish it long after joining.
     First,
     /// The card replaced one of this display name with another.
     Renamed(String),

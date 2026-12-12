@@ -365,9 +365,9 @@ for entries whose content or grouping changed, and for entries that disappeared.
 A saved mark, activity footer, or forwarded preview refreshes only the
 affected part of its row. Card name changes refresh the headers, mention
 formatting, membership lines, and activity labels that use the changed name.
-An author's first card in a channel (`first_card`) has the row **Joined the
-channel**, and a card that changes the display name (`renamed_from`) a row
-that names both. A card that keeps the name has no row.
+The first readable card in a channel (`first_card`) shows **Set display
+name to …**. Participants can publish their first card long after joining.
+A rename (`renamed_from`) shows both names. A card that keeps the name has no row.
 When syntax highlighting is ready, the affected body layout is rebuilt.
 The existing image textures and preview measurements remain available as rows
 move through the viewport.
@@ -649,3 +649,7 @@ a collision between `AiRC` and `airc` on case-insensitive volumes.
   Dock use `airc-512.png`. Run `python3 scripts/render-icon.py` on macOS
   to regenerate both. Cargo renders each size with the [folded Ai painter](#folded-ai)
   and the default Lavender palette. `iconutil` packages the ten images.
+- macOS supplies the notification icon from the app bundle. If a banner
+  still shows an older icon, check which copies of `AiRC.app` Launch
+  Services has registered for `com.github.hugoferreira.airc`. Local
+  development builds share that identifier with the packaged app.

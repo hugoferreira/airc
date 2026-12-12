@@ -249,6 +249,7 @@ impl<'a> Toolbar<'a> {
                                     unread: can.unread,
                                     save: content && can.unread,
                                     watch: content && can.watch,
+                                    promote: can.request_task && super::can_promote(message),
                                     copy: content,
                                     watched: activity.is_some_and(Activity::watched),
                                     saved: crate::later::Saved::of(ui.ctx(), &message.id),
@@ -276,6 +277,8 @@ struct Menu<'a> {
     watch: bool,
     /// Copy its text: a message with content.
     copy: bool,
+    /// Start a channel task with this chat message's text.
+    promote: bool,
     /// Whether its thread is watched.
     watched: bool,
     /// Whether it is saved for later, and its reminder.
@@ -378,7 +381,10 @@ fn menu(ui: &mut Ui, message: &Message, offer: &Menu<'_>) -> Option<Action> {
             );
         }
     }
-    if offer.unread || offer.save || offer.watch {
+    if offer.promote && Icon::NewTask.menu_item(ui, "Promote to task…").clicked() {
+        choose(ui, Action::PromoteToTask(message.id.clone()));
+    }
+    if offer.unread || offer.save || offer.watch || offer.promote {
         ui.separator();
     }
     if offer.copy {
@@ -461,7 +467,7 @@ fn menu(ui: &mut Ui, message: &Message, offer: &Menu<'_>) -> Option<Action> {
         _ => None,
     };
     if let Some(task) = task
-        && Icon::Details.menu_item(ui, "Show task").clicked()
+        && Icon::NewTask.menu_item(ui, "Show task").clicked()
     {
         choose(ui, Action::ShowTask(task.clone()));
     }

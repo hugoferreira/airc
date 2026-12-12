@@ -56,11 +56,11 @@ choose a custom colour.
   `crates/gui/assets/fonts`. Glyphs it lacks, such as emoji and some symbols,
   come from egui's fonts. Code, keys, and hashes stay in egui's monospaced
   face.
-- Rows wrap at 90% of the width remaining after the avatar column,
-  insets and any card padding.
-  The remaining 10% stays clear at the right. The hover actions straddle
-  the row's top edge. On a row without an author line they can cover the
-  end of its first line.
+- In the docked thread side pane, messages use all the space left after
+  the avatar column, insets and any card padding. In the main timeline
+  and floating thread window, text wraps at 90% of that space.
+  The hover actions straddle the row's top edge. On a row without an
+  author line they can cover the end of its first line.
 - The sizes of names, times, headings, code, and the text of controls are
   fixed multiples of `size`. The multiples are the constants of
   `typography.rs`.

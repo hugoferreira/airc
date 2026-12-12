@@ -103,30 +103,32 @@ Enter sends a message by default. Shift+Enter inserts a newline.
 See the [message guide](gui-messages.md) for mentions, formatting,
 attachments, reactions, threads, forwards, edits and reminders.
 
-Type `/` in a conversation or thread to list commands. Use the arrows
-to choose, Tab or Enter to complete a name and Escape to close the list.
+Type `/` in a conversation or thread to list commands. The list shows up
+to ten matches at a time in alphabetical order. Delete letters to see more
+matches. Move the pointer or use the arrow keys to highlight a command. Tab
+or Enter completes the highlighted name. Escape closes the list.
 Send the draft to run the command. Names ignore case. Brackets below
 mark optional arguments.
 
 | Command | Effect |
 |---|---|
-| `/join [token]` | Opens **Join Channel…**, with the invitation or channel token filled in |
-| `/new [name]` | Opens **New Channel…**, with the name filled in |
-| `/dm [contact]` | Opens **New Direct Message…**, with the contact filled in |
-| `/invite` | Opens **Invite Participants…** for the channel |
-| `/leave` | Asks before leaving the channel |
-| `/follow` | Opens **Follow Sub-channels…** |
-| `/search [words]` | Opens the message search, and searches for the words |
-| `/details` | Shows or hides the channel details |
-| `/read` | Marks the conversation as read |
 | `/attach` | Chooses a file for the draft the command was typed in |
-| `/token` | Copies the channel token |
-| `/status [text]` | Sets the profile's status to the text, with no emoji and no expiry. Without text, opens the settings window at **Status** |
 | `/countdown [time [text]]` | Starts a [countdown](#countdowns) to the time, for you or for the members the text addresses. Alone, lists the running countdowns |
-| `/profile` | Opens **Profile** |
-| `/settings` | Opens **Appearance** |
 | `/daemon` | Opens **Daemon** |
+| `/details` | Shows or hides the channel details |
+| `/dm [contact]` | Opens **New Direct Message…**, with the contact filled in |
+| `/follow` | Opens **Follow Sub-channels…** |
 | `/help` | Opens this guide |
+| `/invite` | Opens **Invite Participants…** for the channel |
+| `/join [token]` | Opens **Join Channel…**, with the invitation or channel token filled in |
+| `/leave` | Asks before leaving the channel |
+| `/new [name]` | Opens **New Channel…**, with the name filled in |
+| `/profile` | Opens **Profile** |
+| `/read` | Marks the conversation as read |
+| `/search [words]` | Opens the message search, and searches for the words |
+| `/settings` | Opens **Appearance** |
+| `/status [text]` | Sets the profile's status to the text, with no emoji and no expiry. Without text, opens the settings window at **Status** |
+| `/token` | Copies the channel token |
 
 Double the leading slash to send a literal command, for example `//help`
 to send `/help`. Only a leading slash
@@ -139,17 +141,22 @@ run commands. [ADR 0065](adr/0065-composer-slash-commands.md)
 ## Search and unread messages
 
 **Search messages** searches locally readable groups, sub-channels and
-DMs. Select a result to see the outlined match in context. To reopen
-a specific message, choose **Copy message reference** on its menu,
+DMs. Select a result to see the match in context. To reopen a
+specific message, choose **Copy message reference** on its menu,
 paste the channel and message identifiers into search and choose **Open**.
+
+AiRC briefly highlights the message you jump to and, for a reply, the
+thread root as well. Unread messages addressed to you get the same
+highlight. It clears within two seconds of appearing in the focused window.
 
 | Action | Effect on the stream's read position |
 |---|---|
 | Open a search result, reference or Activity item | Keeps the cursor in place. Replies open in their thread. |
 | Click a date divider | Opens nearby messages without moving the cursor. Pick today, yesterday, a week or month ago, the beginning or a local calendar date. |
 | **Jump to first unread** in **Channel actions** or the Conversation menu | Goes to the first unread timeline entry without moving the cursor. |
-| Reach the bottom of the latest page with the window focused | Advances the cursor through the highest read position on the page. |
-| **More actions → Mark unread** (`message unread`) on a connected timeline row | Moves the cursor just before that entry and holds it there until you open another conversation. |
+| Reach the bottom of the latest page with the window focused | Advances the cursor through the highest read position on the page. If the open thread is also at the bottom of its latest page, consecutive replies count too. A gap in reply positions stops the advance. |
+| **Conversation → Mark as Read** | On the latest page, marks the stream read through its newest entry, including replies in closed threads. In history, advances only through the loaded conversation and thread pages. |
+| **More actions → Mark unread** (`message unread`) on a connected timeline row | Moves the cursor just before that entry and holds it there until you open another conversation or mark the latest page as read. |
 
 Use **Load earlier messages**, **Newer** or **Back to latest** to browse
 history. On the latest page a down arrow appears once the newest message
@@ -227,8 +234,9 @@ continue to use desktop rules.
 
 By default, **Show author and text in notifications** sends the author
 and conversation in the title (80 characters) and the start of the text
-in the body (240 characters). Both are plain text with escaped peer
-content, flattened whitespace and no links. Linux receives `&`, `<` and
+in the body (240 characters). Message and countdown previews turn Markdown
+into plain text, keeping link labels, image descriptions and code. Both
+title and body escape peer content and flatten whitespace. Linux receives `&`, `<` and
 `>` as entities. The system may retain notifications and show them on
 the lock screen. Full content uses the Activity event token as its
 identifier. Generic content uses an opaque number (`airc-N`) and keeps
@@ -402,9 +410,12 @@ and decisions counted by owner.
 - In the participant pane, the creator can preview membership revocation
   across channels where this identity holds the creator seat and see
   each result after applying it.
-- **Details → Tasks** creates requests and offers progress, completion,
-  failure, and eligible cancellation on open tasks. **Show task** in a
-  task message's menu scrolls that pane to the task.
+- Choose **New task…** beside Send in the [channel composer](gui-messages.md#composer)
+  or under **Details → Tasks**. The Tasks pane also offers progress,
+  completion, failure, and eligible cancellation on open tasks. On a progress,
+  result or cancellation card, choose the clipboard icon in the upper right
+  (**View task**) to jump to the original request. **Show task** in a task
+  message's menu scrolls the Tasks pane to that task.
 - **Details → Leases** opens an owner vote for review. The review shows
   the deadline and any recorded ballot. An eligible signing identity may
   approve or reject an open vote. Reopen the review if the electorate
@@ -452,9 +463,11 @@ replicas that receive the proof and starts their managed history purge.
 **Refresh status** shows this daemon's decision and purge progress.
 Expand **Reports at last refresh** to see endpoints that reported holding
 the proof in the preceding minute. Peers may still be waiting for
-history. **Signed deletion claims at last refresh** separately lists
+history. **Signed archive claims at last refresh** lists endpoints whose
+holders claimed to have applied the selected archive boundary in the
+preceding minute. **Signed deletion claims at last refresh** lists
 endpoints whose holders claimed to have applied this deletion in the
-preceding minute. Neither list establishes erasure.
+preceding minute. These reports cannot establish erasure.
 [Offline signing and assembly](daemon.md#channel-lifecycle-requests)
 
 ### Invitations and helpers
@@ -614,7 +627,8 @@ use Lavender for that setting.
 
 Set font, size and spacing in [`gui.yaml`](gui-settings.md#typography)
 before launch. The default is 15-point Lato. Code, keys and hashes use
-a monospaced face. Rows wrap at 90% of the usable width.
+a monospaced face. Messages use the full usable width in the docked
+thread side pane and wrap at 90% elsewhere.
 
 ### Versions of `gui.yaml`
 

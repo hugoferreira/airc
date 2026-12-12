@@ -8,16 +8,17 @@ pub const TEXT_LEFT: f32 = 66.0;
 /// The space between a card's frame and its text, left and right together.
 pub const CARD_PADDING: f32 = 24.0;
 
-/// Share of a row's usable width that its text fills.
-const TEXT_SHARE: f32 = 0.9;
-
-/// Width at which the text of a row `width` points wide wraps: 90% of what
-/// is left beside the avatar and inside the insets, and inside the frame of
-/// a card. The other 10% stays clear at the right.
-pub fn text_width(width: f32, card: bool) -> f32 {
-    let usable = width - TEXT_LEFT - INSET - if card { CARD_PADDING } else { 0.0 };
-    (usable * TEXT_SHARE).max(40.0)
+/// Space beside the avatar and inside the insets and optional card frame.
+pub fn usable_width(width: f32, card: bool) -> f32 {
+    width - TEXT_LEFT - INSET - if card { CARD_PADDING } else { 0.0 }
 }
+
+/// Docked threads use all available space. Other rows leave 10% clear on the right.
+pub fn text_width(usable: f32, docked_thread: bool) -> f32 {
+    let share = if docked_thread { 1.0 } else { 0.9 };
+    (usable * share).max(40.0)
+}
+
 const AVATAR_OVERSHOOT: f32 = 1.0;
 /// Cap height of the author font as a fraction of its size.
 const CAP_HEIGHT: f32 = 0.72;

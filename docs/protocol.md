@@ -297,6 +297,28 @@ no evidence of a specific shared identity and is omitted. These checks
 use local state. Reading earlier messages follows the original rules.
 [Private references](adr/0078-private-references-and-introductions.md)
 
+### Introduction evidence
+
+[ADR 0078](adr/0078-private-references-and-introductions.md) defines a
+separate exchange. The [detached verifier](../crates/proto/src/introduction.rs)
+uses version-one signing domains for a generic request, decision and
+introducer binding. The first request commits to the introducer, second
+recipient and second nonce with an independent salt kept by the introducer.
+The second request commits to the first decision ID. The coordinator must
+open the commitment before asking the second recipient and must consume
+both approvals atomically before signing the bindings.
+Each decision binds the entire request, contact choice, salted commitment,
+one-use exchange key and explicit introducer trust. Only the coordinator
+sees both legs. Its binding names the recipient's own decision and the
+opposite offer. The recipient verifies it against locally retained
+correspondence before checking a disclosed contact.
+
+This format has no free-text preview. A commitment takes opaque contact
+bytes. Its caller must validate the contact and enforce the private choice.
+There is no live exchange, new message type, sync frame or journal record.
+These checks establish no authority to release a contact after withdrawal,
+expiry or a rollback.
+
 ## Membership
 
 ACL operations in a group channel:
@@ -871,6 +893,22 @@ backfill under the sender's existing history authorization. The exchange
 carries deletions and archives with signed structural ranges.
 [ADR 0075](adr/0075-owner-channel-archive-and-deletion.md) ·
 [Frame codec](../crates/proto/src/lifecycle/exchange.rs)
+
+### Signed archive claims
+
+A frame starting with `00 41 49 52 43 0a 01` carries a canonical
+`Signed<ArchiveClaim>` under `airc/archive-claim/v1`. It uses the same
+fields, 16 KiB bound, authenticated holder routes and one-minute
+lifetime as [deletion claims](#signed-deletion-claims). Each action has
+its own signature domain. Changing the frame prefix invalidates the
+signature for the other action.
+
+The daemon signs with its primary holder identity only after installing
+the selected archive with signed structural ranges. A pending archive
+can elicit `Known` while waiting for history. Only a claim for the
+receiver's exact selected portable archive counts as an application
+report. It says nothing about completeness of the original history or
+removal of excluded content. Older peers can ignore the frame.
 
 ### Signed deletion claims
 

@@ -1,13 +1,16 @@
 """AiRC provisioning and supervision for the local Docker launcher."""
 
+import hashlib
 import json
 import subprocess
 from contextlib import contextmanager
+from pathlib import Path
 
 from runtime import (
     coding,
     container,
     dev,
+    locked,
     mount,
     remaining,
     require,
@@ -15,6 +18,89 @@ from runtime import (
     wait_for,
     worker,
 )
+
+ROOT = Path.home() / ".local" / "state" / "airc-development"
+ADJECTIVES = [
+    "Sceptical",
+    "Bold",
+    "Caffeinated",
+    "Cheerful",
+    "Curious",
+    "Daring",
+    "Delighted",
+    "Dramatic",
+    "Earnest",
+    "Eccentric",
+    "Enthusiastic",
+    "Fearless",
+    "Grumpy",
+    "Happy",
+    "Impatient",
+    "Jolly",
+    "Mischievous",
+    "Optimistic",
+    "Patient",
+    "Perplexed",
+    "Pensive",
+    "Playful",
+    "Puzzled",
+    "Quiet",
+    "Reluctant",
+    "Sad",
+    "Sarcastic",
+    "Sleepy",
+    "Stoic",
+    "Surprised",
+    "Tenacious",
+    "Witty",
+]
+THINKERS = [
+    "Aristotle",
+    "Babbage",
+    "Bohr",
+    "Cantor",
+    "Curie",
+    "Darwin",
+    "Descartes",
+    "Dirac",
+    "Einstein",
+    "Euler",
+    "Faraday",
+    "Feynman",
+    "Franklin",
+    "Galileo",
+    "Gauss",
+    "Gödel",
+    "Hopper",
+    "Hypatia",
+    "Nietzsche",
+    "Kant",
+    "Kepler",
+    "Leibniz",
+    "Lovelace",
+    "Maxwell",
+    "Newton",
+    "Noether",
+    "Pascal",
+    "Plato",
+    "Ramanujan",
+    "Russell",
+    "Socrates",
+    "Turing",
+]
+
+
+def agent_name(identity, taken):
+    """Pick a stable starting pair and skip names already visible to the owner."""
+    used = {name.casefold() for name in taken}
+    size = len(ADJECTIVES) * len(THINKERS)
+    start = int.from_bytes(hashlib.sha256(identity.encode()).digest(), "big") % size
+    for offset in range(size):
+        adjective, thinker = divmod((start + offset) % size, len(THINKERS))
+        name = f"{ADJECTIVES[adjective]} {THINKERS[thinker]}"
+        if name.casefold() not in used:
+            return name
+    raise RuntimeError("All agent display names are in use")
 
 
 def cli(prefix, *args):
@@ -136,6 +222,33 @@ def retire(state):
             break
 
 
+def ensure_card(state):
+    """Publish one group card as the admitted agent, preserving any existing profile."""
+    channel, identity = state["channel"], state["identity"]
+    helper = state.get("helper")
+    root = Path(state["owner_dir"]) if state["fixture"] else ROOT
+    with locked(root / ".cards", wait=True):
+        remaining(state)
+        require(membership(state), "Agent admission unavailable")
+        cards = owner(state, "card", "list", channel)["cards"]
+        if not helper:
+            cards.extend(agent(state, "card", "list", channel)["cards"])
+        existing = next((card for card in cards if card["identity"] == identity), None)
+        if existing is None:
+            name = agent_name(identity, (card["display_name"] for card in cards))
+            args = ("card", "set", channel, "--name", name, "--kind", "agent")
+            if helper:
+                owner(state, *args, "--as", identity)
+            else:
+                agent(state, *args)
+        card = wait_for(lambda: owner(state, "card", "show", channel, identity), seconds=45)
+        check_identity(state, card)
+        require(card["kind_verified"], "Unverified agent card")
+        if existing is None:
+            require(card["display_name"] == name, "Agent name changed during publication")
+        state["display_name"] = card["display_name"]
+
+
 def start_node(state, contact=None):
     remaining(state)
     c = state["channel"]
@@ -143,6 +256,7 @@ def start_node(state, contact=None):
     require(primary["identity"] == state["owner"], "Owner changed")
     require(contact or membership(state), "Agent admission unavailable")
     if state.get("helper"):
+        ensure_card(state)
         return
     flags = ["--no-relay"] if state["fixture"] else []
     container(
@@ -165,6 +279,7 @@ def start_node(state, contact=None):
     wait_for(lambda: membership(state, agent), seconds=45)
     agent(state, "subchannel", "subscribe", c, state["stream"])
     wait_for(lambda: stream_active(state))
+    ensure_card(state)
 
 
 def stream_active(state):

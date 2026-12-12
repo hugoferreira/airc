@@ -2,7 +2,282 @@ use airc_api::api::{MessageKind, ProfileCard, Request, TimelinePage};
 
 use super::{Fixture, Screen};
 use crate::commands::Command;
-use crate::daemon::{Anchor, Stream};
+use crate::daemon::{Anchor, PAGE_SIZE, Stream};
+
+#[test]
+fn view_task_lands_on_the_request_for_the_clicked_update() {
+    let fixture = Fixture::new(1);
+    let paths = fixture.state("owner");
+    let daemon = fixture.start(&paths);
+    let channel = daemon.create("Tasks");
+    let request = |text: &str| {
+        daemon
+            .call_as::<airc_api::api::Written>(&Request::TaskRequest {
+                channel: channel.clone(),
+                text: text.to_owned(),
+                mentions: Vec::new(),
+                deadline_ms: None,
+                idem: None,
+            })
+            .unwrap()
+            .id
+    };
+    let other = request("Different request");
+    for index in 0..12 {
+        daemon
+            .call(&Request::MessageSend {
+                channel: channel.clone(),
+                sub: None,
+                reply_to: Some(other.clone()),
+                text: format!("Thread reply {index}"),
+                mentions: Vec::new(),
+                idem: None,
+            })
+            .unwrap();
+    }
+    let target = request("Request to reveal");
+    for index in 0..10 {
+        request(&format!("Later task {index}"));
+    }
+    let cancel = |task| {
+        daemon
+            .call_as::<airc_api::api::Written>(&Request::TaskCancel {
+                channel: channel.clone(),
+                task,
+                idem: None,
+            })
+            .unwrap()
+            .id
+    };
+    cancel(other);
+    let update = cancel(target.clone());
+    let mut screen = Screen::new(&paths);
+    let probe = egui::Id::unique(("view-task-probe", &update));
+    screen.until("Message #Tasks");
+    screen.until("Task cancelled");
+    let button = |screen: &Screen| {
+        let id = screen.ctx.data(|data| data.get_temp(probe))?;
+        Some(screen.ctx.read_response(id)?.rect)
+    };
+    let before = screen.wait_for("last task button", |screen| button(screen));
+    // A growing composer can shorten the viewport by a whole card.
+    screen.size.y -= 75.0;
+    screen.paint(Vec::new());
+    let expected = before.translate(egui::vec2(0.0, -75.0));
+    // Check the first painted frame. The hit test uses its bounds one frame later.
+    assert!(screen.labels.iter().any(|(label, pos)| {
+        label == "Task cancelled" && pos.x < expected.left() && expected.y_range().contains(pos.y)
+    }));
+    screen.paint(Vec::new());
+    assert_eq!(button(&screen), Some(expected));
+    screen.click_widget("View task", |ctx| ctx.data(|data| data.get_temp(probe)));
+    screen.wait_for("task request", |screen| {
+        matches!(&screen.chat.app.anchor, Anchor::Around(_)).then_some(())
+    });
+    assert_eq!(screen.chat.app.anchor, Anchor::Around(target));
+    let page = screen.chat.app.timeline.page.as_ref().unwrap();
+    assert!(
+        !page
+            .items
+            .iter()
+            .any(|item| item.text.starts_with("Thread reply"))
+    );
+    // Let the scroll animation finish before checking the destination.
+    for _ in 0..50 {
+        screen.paint(Vec::new());
+    }
+    assert!(
+        screen
+            .labels
+            .iter()
+            .any(|(text, _)| text == "Request to reveal")
+    );
+}
+
+#[test]
+fn mark_read_reaches_past_an_entire_page_of_ignored_chat() {
+    let fixture = Fixture::new(3);
+    let paths = fixture.state("reader");
+    let guest = fixture.state("writer");
+    let ignored_paths = fixture.state("ignored");
+    let reader = fixture.start(&paths);
+    let writer = fixture.start(&guest);
+    let ignored = fixture.start(&ignored_paths);
+    let channel = reader.create("Filtered");
+    reader.share(&writer, &channel);
+    reader.share(&ignored, &channel);
+    let identity = ignored
+        .call_as::<airc_api::api::Status>(&Request::Status)
+        .unwrap()
+        .identity;
+    reader
+        .call(&Request::IgnoreSet {
+            scope: airc_api::api::IgnoreScope::Identity {
+                identity,
+                channel: Some(channel.clone()),
+            },
+            active: true,
+        })
+        .unwrap();
+    let message = writer.send(&channel, "Still unread", &[]);
+    let latest = Request::MessageTimeline {
+        channel: channel.clone(),
+        sub: None,
+        before: None,
+        after: None,
+        limit: Some(PAGE_SIZE),
+        include_ignored: false,
+    };
+    reader.until(&latest, "ordinary message received", |timeline| {
+        timeline["page"]["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .is_some_and(|item| item["id"] == message)
+    });
+    let timeline: TimelinePage = reader.call_as(&latest).unwrap();
+    let position = timeline.page.items.last().unwrap().position;
+    for _ in 0..PAGE_SIZE {
+        ignored.send(&channel, "Hidden", &[]);
+    }
+    reader.until(&latest, "full page of ignored chat", |timeline| {
+        timeline["page"]["omitted"] == PAGE_SIZE
+    });
+
+    let mut screen = Screen::new(&paths);
+    screen.until("Message #Filtered");
+    screen.chat.history(Anchor::After(position));
+    screen.wait_for("ignored chat in history", |screen| {
+        (screen.chat.app.timeline.page.as_ref()?.omitted == PAGE_SIZE).then_some(())
+    });
+    assert!(!screen.chat.command_enabled(Command::MarkRead));
+
+    screen.chat.history(Anchor::Latest);
+    assert!(!screen.chat.command_enabled(Command::MarkRead));
+    screen.wait_for("latest page reloaded", |screen| {
+        let app = &screen.chat.app;
+        (app.timeline.page.as_ref()?.items.is_empty() && app.channel()?.unread == 1).then_some(())
+    });
+    assert!(screen.chat.command_enabled(Command::MarkRead));
+    screen.click("Message #Filtered");
+    screen.input("/read ");
+    screen.key(egui::Key::Enter, egui::Modifiers::NONE);
+    screen.wait_for("stream marked read", |screen| {
+        (screen.chat.app.channel()?.unread == 0).then_some(())
+    });
+    assert!(!screen.chat.app.include_ignored);
+}
+
+#[test]
+fn reading_a_thread_clears_trailing_replies_without_skipping_another_thread() {
+    let fixture = Fixture::new(2);
+    let owner = fixture.state("owner");
+    let guest = fixture.state("guest");
+    let reader = fixture.start(&owner);
+    let writer = fixture.start(&guest);
+    let channel = reader.create("Replies");
+    reader.share(&writer, &channel);
+    let first = reader.send(&channel, "First topic", &[]);
+    let second = reader.send(&channel, "Second topic", &[]);
+    writer.until(
+        &Request::MessageThread {
+            channel: channel.clone(),
+            message: second.clone(),
+            before: None,
+            after: None,
+            limit: None,
+            include_ignored: false,
+        },
+        "thread available to the writer",
+        |page| page["root"]["id"] == second,
+    );
+    let reply = |root: &str, text: &str| {
+        writer
+            .call(&Request::MessageSend {
+                channel: channel.clone(),
+                sub: None,
+                reply_to: Some(root.into()),
+                text: text.into(),
+                mentions: Vec::new(),
+                idem: None,
+            })
+            .unwrap();
+    };
+    let mut screen = Screen::new(&owner);
+    screen.until("Second topic");
+    let unread = |screen: &mut Screen, count| {
+        screen.wait_for(&format!("{count} unread replies"), |screen| {
+            (screen.chat.app.channel()?.unread == count).then_some(())
+        });
+    };
+    reply(&first, "First response");
+    unread(&mut screen, 1);
+    screen.click_control(egui::Id::unique("rail-activity"));
+    screen.click("First response");
+    screen.until("Reply in thread");
+    assert_eq!(screen.chat.app.anchor, Anchor::Around(first.clone()));
+    screen.wait_for("the reply event marked seen", |screen| {
+        (screen.chat.app.activity.unread() == 0).then_some(())
+    });
+    assert_eq!(screen.chat.app.channel().unwrap().unread, 1);
+    screen.click("Back to latest");
+    unread(&mut screen, 0);
+
+    reply(&second, "Elsewhere");
+    unread(&mut screen, 1);
+    reply(&first, "Later response");
+    screen.until("Later response");
+    unread(&mut screen, 2);
+    screen.click_control(egui::Id::unique("close-thread"));
+    screen.chat.invoke_command(Command::MarkRead);
+    unread(&mut screen, 0);
+    reply(&first, "After the command");
+    unread(&mut screen, 1);
+    screen.size.x = 820.0;
+    screen.chat.open_thread(first, false, None);
+    screen.until("After the command");
+    unread(&mut screen, 0);
+}
+
+#[test]
+fn publishing_a_name_after_chatting_is_a_profile_event() {
+    let fixture = Fixture::new(1);
+    let paths = fixture.state("late-name");
+    let daemon = fixture.start(&paths);
+    let channel = daemon.create("Names");
+    daemon.send(&channel, "Already here", &[]);
+    let mut screen = Screen::new(&paths);
+    screen.until("Already here");
+    let publish = |name: &str| {
+        daemon
+            .call(&Request::ProfileSet {
+                card: ProfileCard {
+                    display_name: name.into(),
+                    kind: None,
+                    model: None,
+                    skills: Vec::new(),
+                    about: String::new(),
+                    avatar: None,
+                },
+            })
+            .unwrap();
+    };
+    publish("Gauss");
+    screen.until("Set display name to Gauss");
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Joined"))
+    );
+    publish("Sleepy Gauss");
+    screen.until("Changed name from Gauss to Sleepy Gauss");
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Joined"))
+    );
+}
 
 #[test]
 fn navigation_skips_a_profile_update_without_a_timeline_row() {
