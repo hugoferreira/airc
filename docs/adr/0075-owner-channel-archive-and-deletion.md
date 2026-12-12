@@ -771,9 +771,10 @@ the shared deletion check made the query return `UnknownChannel`.
 The simulator applied incremental checkpoint changes to saved rows across
 purge. Only successor entries remained and the result matched a full
 checkpoint. Omitting retired row removal failed both scenarios. After
-restart the device retained the same deletion proof, still refused source
-access and read the exact signed delivery in the successor. Its source,
-cutover and recipient matched. The simulation cannot establish erasure
+restart the device held the same set of valid successor entry IDs as
+before purge. It retained the deletion proof, still refused source access
+and read the exact signed delivery in the successor. Its source, cutover
+and recipient matched. The simulation cannot establish erasure
 of decoded keys or count key unwrap operations. Repeat with
 `cargo xtask scenario node deleted_source_delivery` and
 `cargo xtask scenario node held_source_delivery`.

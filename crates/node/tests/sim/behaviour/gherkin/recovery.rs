@@ -24,6 +24,7 @@ pub(super) struct HistoryExample {
     key: PublicKey,
     deliveries: Vec<MsgId>,
     saved: crate::checkpoints::Saved,
+    successor_ids: BTreeSet<MsgId>,
     archive: Option<HistoryExport>,
     imported: Option<HistoryImport>,
     time: u64,
@@ -81,6 +82,7 @@ fn recovered_device(s: &mut Scenario, pinned: String) {
                 key,
                 deliveries: Vec::new(),
                 saved: Default::default(),
+                successor_ids: BTreeSet::new(),
                 archive: None,
                 imported: None,
                 time: 4,
@@ -224,7 +226,11 @@ fn purge_source(s: &mut Scenario) {
     let source = &h.source.source;
     let proof = h.device.lifecycle_proof(source).unwrap().to_vec();
     assert!(h.device.has_retired_history());
-    h.saved.write(&mut h.device);
+    let successor = h.device.succession(source).unwrap().successor;
+    h.successor_ids = h.device.valid_ids(&successor).unwrap();
+    assert_eq!(h.successor_ids.len(), h.device.held(&successor));
+    let rows = h.saved.write(&mut h.device);
+    assert!(rows > h.successor_ids.len(), "expected retired source rows");
     assert!(h.saved.checkpoint() == h.device.checkpoint().unwrap());
     h.device.purge_retired_history();
     h.saved.write(&mut h.device);
@@ -233,10 +239,9 @@ fn purge_source(s: &mut Scenario) {
 
 #[then("the incremental checkpoint keeps only successor entries")]
 fn successor_checkpoint(s: &mut Scenario) {
-    let h = s.recovery.as_mut().unwrap();
-    let successor = h.device.succession(&h.source.source).unwrap().successor;
+    let h = s.recovery.as_ref().unwrap();
     let checkpoint = h.saved.checkpoint();
-    assert_eq!(checkpoint.rows.len(), h.device.held(&successor));
+    assert_eq!(checkpoint.rows.len(), h.successor_ids.len());
     assert!(
         checkpoint == h.device.checkpoint().unwrap(),
         "incremental purge differs from a full checkpoint"
@@ -255,6 +260,8 @@ fn restart_after_purge(s: &mut Scenario) {
     restarted.restored();
     assert!(!restarted.has_retired_history());
     assert_eq!(restarted.lifecycle_proof(source), Some(proof));
+    let successor = restarted.succession(source).unwrap().successor;
+    assert_eq!(restarted.valid_ids(&successor).unwrap(), h.successor_ids);
     h.device = restarted;
 }
 
