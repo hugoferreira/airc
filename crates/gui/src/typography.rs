@@ -319,19 +319,25 @@ mod tests {
     #[test]
     fn lines_and_paragraphs_follow_the_spacing() {
         let typography = Typography::default();
-        let height = |text: &'static str| {
-            with_ui(typography, move |ui| {
-                let job = crate::markdown::layout(text, 600.0, &typography);
+        with_ui(typography, |ui| {
+            let height = |text: &str, width| {
+                let job = crate::markdown::layout(text, width, &typography);
                 ui.painter().layout_job(job).size().y
-            })
-        };
-        let one = height("one");
-        let leading = typography.leading();
-        assert!((one - leading).abs() <= 1.0, "{one}");
-        assert!((height("one\ntwo") - 2.0 * leading).abs() <= 1.0);
-        let gap = height("one\n\ntwo") - 2.0 * leading;
-        let expected = (leading * typography.paragraph_gap).round();
-        assert!((gap - expected).abs() <= 1.0, "{gap} for {expected}");
+            };
+            let leading = typography.leading();
+            assert!((height("one", 600.0) - leading).abs() <= 1.0);
+            assert!((height("one two", 40.0) - 2.0 * leading).abs() <= 1.0);
+            for text in ["one  \ntwo", "- one\n  two", "> one\n> two"] {
+                assert!(
+                    (height(text, 600.0) - 2.0 * leading).abs() <= 1.0,
+                    "{text:?}"
+                );
+            }
+            for text in ["one\ntwo", "one\n\ntwo"] {
+                let gap = height(text, 600.0) - 2.0 * leading;
+                assert!((gap - leading * 0.5).abs() <= 1.0, "{text:?} gap was {gap}");
+            }
+        });
     }
 
     #[test]

@@ -219,9 +219,8 @@ fn render<'a>(
                 }
             }
             Event::Code(value) => view.write_code(&value),
-            Event::SoftBreak | Event::HardBreak => {
-                view.line_break(1);
-            }
+            Event::SoftBreak => view.paragraph_break(),
+            Event::HardBreak => view.line_break(1),
             Event::Html(value) | Event::InlineHtml(value) => view.write(&value, view.style()),
             Event::TaskListMarker(true) => view.check(CheckState::Done),
             Event::TaskListMarker(false) => view.check(CheckState::Open),
@@ -479,13 +478,7 @@ impl<'a> Renderer<'a> {
                 self.heading = None;
                 self.line_break(2);
             }
-            TagEnd::Paragraph => {
-                self.line_break(if self.lists.is_empty() && self.quote == 0 {
-                    2
-                } else {
-                    1
-                });
-            }
+            TagEnd::Paragraph => self.paragraph_break(),
             TagEnd::BlockQuote(_) => {
                 self.quote -= 1;
                 self.line_break(1);
@@ -561,6 +554,14 @@ impl<'a> Renderer<'a> {
             self.pending_break = 0;
             table.rows.push(Vec::new());
         }
+    }
+
+    fn paragraph_break(&mut self) {
+        let prose = self.lists.is_empty()
+            && self.quote == 0
+            && self.heading.is_none()
+            && self.links.is_empty();
+        self.line_break(if prose { 2 } else { 1 });
     }
 
     fn line_break(&mut self, count: usize) {

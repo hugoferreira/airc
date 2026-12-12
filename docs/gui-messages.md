@@ -44,6 +44,11 @@ supports CommonMark, nested lists and emphasis, tables, checklists and
 the composer's underline syntax. HTML appears as text. Markdown image
 URLs never load remote images.
 
+A single newline in ordinary prose starts a new paragraph. It adds the
+same [paragraph gap](gui-settings.md#typography) as a blank line, half a
+line by default. For a line break without the gap, end the line with
+two spaces or a backslash.
+
 ### Checklists and tables
 
 | List item | State | Marker |
