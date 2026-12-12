@@ -171,7 +171,7 @@ impl Shared {
         if core.journal_failed {
             return Err(compact::journal_unavailable());
         }
-        let records = core.node.take_stored();
+        let records = core.take_stored();
         if let Err(error) = core.web.store(&mut core.journal, &records) {
             tracing::error!(%error,"browser journal write failed");
             self.fail_journal(core);

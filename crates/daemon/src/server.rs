@@ -210,6 +210,8 @@ struct Core {
     profile: Profile,
     /// The profile name as last signed for tokens.
     token_name: Option<airc_proto::SignedName>,
+    // Private transactions can drain the node before the next notification pass.
+    owner_changes: inbox::OwnerChanges,
     journal: Journal,
     lifecycle_uploads: lifecycle::Uploads,
     join_observations: join::State,
@@ -239,6 +241,12 @@ struct Core {
 }
 
 impl Core {
+    fn take_stored(&mut self) -> Vec<airc_node::Stored> {
+        let stored = self.node.take_stored();
+        self.owner_changes.record(&stored);
+        stored
+    }
+
     /// Retries filesystem reclamation for tombstones after they are journaled.
     fn reclaim_history(&mut self, paths: &Paths) -> bool {
         if self
@@ -665,7 +673,7 @@ impl Shared {
     fn flush(self: &Arc<Self>) -> bool {
         let outbox = {
             let mut core = self.core();
-            let stored = core.node.take_stored();
+            let stored = core.take_stored();
             if core.journal_failed {
                 // Nothing leaves a node that cannot record what it wrote.
                 core.node.take_outbound();
@@ -692,14 +700,7 @@ impl Shared {
             if !stored.is_empty() || !invalidated.is_empty() {
                 self.touch();
             }
-            self.invalidate_inboxes(
-                &core,
-                &stored,
-                &streams,
-                &invalidated,
-                &addresses,
-                sub_addresses,
-            );
+            self.invalidate_inboxes(&mut core, &streams, &invalidated, &addresses, sub_addresses);
             // Only what the journal now holds is recorded outside it.
             self.record_signing(&mut core);
             if !streams.is_empty() {

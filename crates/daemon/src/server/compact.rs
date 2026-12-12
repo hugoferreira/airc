@@ -304,7 +304,7 @@ impl Shared {
         if core.journal_failed {
             return Err(journal_unavailable());
         }
-        let stored = core.node.take_stored();
+        let stored = core.take_stored();
         let encoded = observations
             .as_ref()
             .map(|observations| observations.encode(&self.paths))
