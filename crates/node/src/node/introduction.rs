@@ -410,7 +410,7 @@ impl Node {
         {
             return Err(Invalid("introduction retry changes the request").into());
         }
-        if !exchange.delivery_expired && exchange.closed().is_none() {
+        if exchange.closed().is_none() {
             if now_ms >= first.value.expires_ms {
                 if exchange.committed() {
                     exchange.delivery_expired = true;
@@ -482,7 +482,12 @@ impl Exchange {
         )
     }
 
+    // Delivery can close while the commitment remains durable. A hold
+    // prevents signing a receipt but must still persist this deadline.
     fn closed(&self) -> Option<Closure> {
+        if self.delivery_expired {
+            return Some(Closure::DeliveryExpired);
+        }
         match &self.phase {
             Phase::Closed(reason) | Phase::ClosedSecond { reason, .. } => Some(*reason),
             _ => None,

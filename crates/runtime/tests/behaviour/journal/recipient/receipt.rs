@@ -43,10 +43,10 @@ fn settle(side: &mut Side, proof: &Signed<RefusalReceipt>, expected: RefusalOutc
     );
     side.restart();
     for response in [
-        Response::Acknowledge(proof),
+        Response::Receive,
         Response::ResumeDecision,
         Response::Decline,
-        Response::Receive,
+        Response::Acknowledge(proof),
     ] {
         assert!(
             matches!(side.act(response, now).unwrap(), Status::Acknowledged(actual) if actual == expected)
@@ -254,4 +254,29 @@ fn stale_receipt(w: &mut Disk) {
         coordinate(e, Action::Resume, 30).unwrap(),
         Progress::Closed(Closure::DeliveryExpired)
     );
+}
+#[then("Alice records expiry while held and cannot resume delivery after clock reversal")]
+fn expiry_while_held(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let no = pending(&mut e.charlie, 12);
+    e.alice
+        .node
+        .hold_signing(airc_node::HoldReason::OlderJournal, [], 13);
+    assert_eq!(
+        coordinate(e, Action::Refuse(&no), 14),
+        Err(airc_node::Error::SigningHeld)
+    );
+    let result = coordinate(e, Action::Refuse(&no), 100);
+    e.alice.restart();
+    e.alice.node.release_signing(None);
+    assert!(
+        matches!(
+            coordinate(e, Action::Resume, 15),
+            Ok(Progress::Closed(Closure::DeliveryExpired))
+        ),
+        "delivery reopened after clock reversal"
+    );
+    assert_eq!(result, Ok(Progress::Closed(Closure::DeliveryExpired)));
+    let proof = receipt(e, &no, 16);
+    settle(&mut e.charlie, &proof, AlreadyCommitted, 17);
 }

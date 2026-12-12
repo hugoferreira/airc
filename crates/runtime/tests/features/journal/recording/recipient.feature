@@ -71,3 +71,8 @@ Feature: Deciding and recovering an introduction as a recipient
     Given Alice has sent Bob the second request and awaits his decision
     When Charlie withdraws locally before receiving the binding
     Then a stale withdrawal cannot claim to have closed a committed exchange
+
+  Scenario: A signing hold delays the late receipt without losing expiry
+    Given Charlie approves using Cedar and Alice obtains both approvals
+    When Charlie withdraws locally before receiving the binding
+    Then Alice records expiry while held and cannot resume delivery after clock reversal

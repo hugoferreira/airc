@@ -374,7 +374,11 @@ before the local withdrawal could be saved independently of signing.
 Synthetic version 35 journals retained pending rows and upgrade copies.
 The receipt tests inject failed writes on both sides, retry after expiry,
 reject a receipt for the other leg and race withdrawal against commitment.
-Protocol tests check signed receipts in all three suites.
+A refusal at the deadline during a signing hold initially let delivery
+reopen after a clock reversal. The coordinator now persists expiry even
+when it cannot sign the receipt. The recipient checks its saved outcome
+after restart before any redelivery. Protocol tests check signed
+receipts in all three suites.
 
 [Contact exchange](../../crates/runtime/tests/features/journal/recording/contact-exchange.feature)
 uses separate local nodes and SQLite journals for Alice, Bob, Charlie

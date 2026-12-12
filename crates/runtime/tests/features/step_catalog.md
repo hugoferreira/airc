@@ -137,6 +137,7 @@ with a link to the Rust binding for each runner.
 | Given | `Charlie approves using Cedar and Alice obtains both approvals` | [Runtime](../behaviour/journal/recipient.rs) |
 | When | `Charlie withdraws locally before receiving the binding` | [Runtime](../behaviour/journal/recipient.rs) |
 | Then | `a stale withdrawal cannot claim to have closed a committed exchange` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `Alice records expiry while held and cannot resume delivery after clock reversal` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `a hold delays the receipt and each refusal needs its own proof` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Given | `Alice has sent Bob the second request and awaits his decision` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `each failed journal write leaves the refusal safe to retry after restart` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
