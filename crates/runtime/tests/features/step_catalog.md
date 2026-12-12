@@ -142,6 +142,8 @@ with a link to the Rust binding for each runner.
 | Then | `a hold delays the receipt and each refusal needs its own proof` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Given | `Alice has sent Bob the second request and awaits his decision` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `each failed journal write leaves the refusal safe to retry after restart` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| Then | `Alice can prove closure to Charlie but cannot confirm Bob's request` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
+| When | `Alice upgrades a version 35 journal closed by Charlie's withdrawal and restarts` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | When | `Alice and Charlie upgrade their pending journals from version 35` | [Runtime](../behaviour/journal/recipient/receipt.rs) |
 | Then | `the restarted recipient refuses the late binding and can retry the withdrawal` | [Runtime](../behaviour/journal/recipient.rs) |
 | Then | `an earlier confirmation does not answer a fresh challenge after restart` | [Runtime](../behaviour/journal/recipient.rs) |

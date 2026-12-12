@@ -62,6 +62,11 @@ Feature: Deciding and recovering an introduction as a recipient
     And Alice and Charlie upgrade their pending journals from version 35
     Then each failed journal write leaves the refusal safe to retry after restart
 
+  Scenario: A closed version 35 exchange lacks proof of the second request
+    Given Alice has sent Bob the second request and awaits his decision
+    When Alice upgrades a version 35 journal closed by Charlie's withdrawal and restarts
+    Then Alice can prove closure to Charlie but cannot confirm Bob's request
+
   Scenario: An early withdrawal closes both requests without disclosing either decision
     Given Alice has sent Bob the second request and awaits his decision
     When Charlie withdraws locally before receiving the binding

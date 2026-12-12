@@ -101,6 +101,57 @@ fn upgrade_pending(w: &mut Disk) {
     upgrade(&mut e.charlie, &key);
 }
 
+// Classic fixture from the version 35 answer path (ccdcb4aad). After
+// second(), Charlie withdrew and Bob declined at 11 ms. Alice recorded
+// Charlie's answer at 12 ms. Freeze the sealed row and both signed inputs.
+fn legacy() -> (Vec<u8>, Signed<Decision>, Signed<Decision>) {
+    airc_proto::decode_strict(include_bytes!("closed-v35.bin")).unwrap()
+}
+
+#[when("Alice upgrades a version 35 journal closed by Charlie's withdrawal and restarts")]
+fn upgrade_closed(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let (row, _, _) = legacy();
+    let key = e.handle.journal_key();
+    e.alice
+        .journal
+        .as_mut()
+        .unwrap()
+        .append_with_private(&[], [airc_store::Change::Put(&key, &row)])
+        .unwrap();
+    upgrade(&mut e.alice, &key);
+}
+
+#[then("Alice can prove closure to Charlie but cannot confirm Bob's request")]
+fn legacy_receipts(w: &mut Disk) {
+    let e = w.exchange.as_mut().unwrap();
+    let (_, first, second) = legacy();
+    assert_eq!(
+        coordinate(e, Action::Resume, 13).unwrap(),
+        Progress::Closed(Closure::Withdrawn)
+    );
+    let proof = receipt(e, &first, 14)
+        .open(e.alice.node.registry())
+        .unwrap()
+        .value;
+    assert_eq!(proof.outcome, Closed);
+    assert_eq!(
+        proof.refusal,
+        first.open(e.alice.node.registry()).unwrap().id
+    );
+    let refusal = second.open(e.alice.node.registry()).unwrap().value;
+    assert_eq!(&refusal.request, e.bob.request.as_ref().unwrap().id());
+    assert_eq!(refusal.recipient, e.bob.key);
+    assert!(refusal.acceptance.is_none());
+    assert_eq!(
+        coordinate(e, Action::Refuse(&second), 15),
+        Err(
+            airc_proto::Error::Invalid("expected a refusal of an issued introduction request")
+                .into()
+        )
+    );
+}
+
 fn fail_write(side: &Side) -> rusqlite::Connection {
     let conn = rusqlite::Connection::open(Paths::at(side.temp.path()).journal()).unwrap();
     conn.execute_batch("CREATE TRIGGER refuse BEFORE UPDATE ON private_state BEGIN SELECT RAISE(ABORT, 'receipt failure'); END;").unwrap();
