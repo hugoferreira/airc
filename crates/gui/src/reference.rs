@@ -21,6 +21,14 @@ fn state(ctx: &Context) -> Id {
     Id::unique(("reference-preview", ctx.viewport_id()))
 }
 
+#[cfg(test)]
+pub(crate) fn popup_rect(ctx: &Context) -> Option<egui::Rect> {
+    let id = state(ctx);
+    ctx.data(|d| d.get_temp::<Hover>(id))?
+        .card
+        .map(|(_, rect)| rect)
+}
+
 fn dismiss(ctx: &Context) {
     let id = state(ctx);
     ctx.data_mut(|d| d.remove::<Hover>(id));

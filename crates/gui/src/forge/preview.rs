@@ -2,6 +2,8 @@
 //! inside the index. Neither a URL nor a path in chat reaches the filesystem.
 
 mod excerpt;
+#[cfg(test)]
+mod study;
 
 use super::{Forge, Provider, valid_part, valid_repo};
 use crate::{
