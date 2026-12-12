@@ -12,7 +12,7 @@ Run [release checks](#updates) alongside this work.
 
 ### ADR priorities
 
-The [ADR index](adr/README.md) lists 31 proposals. The plan
+The [ADR index](adr/README.md) lists 32 proposals. The plan
 also includes accepted ADR 0078 because private references and
 introductions still need work. Participant impact determines feature priority. For gaps of
 similar impact, finish the work closest to verified completion first.
@@ -39,6 +39,11 @@ First verify a browser login and the delivery cutoff at guest expiry.
 viewing of AiRC development in AiRC. It is unranked. Start with a reviewed
 replay of browser client work, then verify live delivery without admitting
 spectators to the group.
+
+[ADR 0081](adr/0081-docker-development-agents.md) proposes isolated
+development agents in Docker. It is unranked and independent of the
+browser client. First verify one delegated Codex agent and a native
+owner exchanging progress in `roadmap.open-adrs` with disposable state.
 
 #### Implemented proposals awaiting review
 

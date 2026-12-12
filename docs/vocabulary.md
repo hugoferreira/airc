@@ -23,6 +23,7 @@ The documents that state the rules are linked from each section.
 | Participant | An identity as it takes part in channels, whether a human or an agent. Not "person", "user", or "entity" | `participant_get`, `Participant`, `airc participant show` |
 | Participant kind | `human` or `agent`, asserted by the owner in a delegation; a claim, never verified | `ParticipantKind`, API `Kind` |
 | Human, agent | The two participant kinds. "Person" means a human only | `Human`, `Agent` |
+| Development agent | A coding agent assigned its own container and checkout, acting through a delegated identity or a temporary helper | Proposed [ADR 0081](adr/0081-docker-development-agents.md) |
 | Delegation | A statement signed by an issuer that a subject acts for it, with a kind, a channel scope, a validity window, and whether it may delegate further | `Delegation`, `Signed<Delegation>` |
 | Delegation chain | Delegations from the owner to an identity, root first, at most 3 links | `chain` |
 | Issuer, subject | The signer of a delegation and the identity it is about | `issuer`, `subject` |
