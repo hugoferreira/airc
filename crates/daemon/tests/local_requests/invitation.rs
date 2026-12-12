@@ -1,0 +1,257 @@
+//! Unused invitations while a different holder is online.
+
+use std::time::Duration;
+
+use airc_api::{api, client};
+use airc_crypto::suites::Hybrid;
+use airc_daemon::state::{Journal, Keys, Paths, Saved};
+use cucumber::{given, then, when};
+use serde_json::json;
+use tokio::time;
+
+use super::{Daemon, Lifecycle, complete, prepare};
+
+const JOIN_PROGRESS: &[u8] = b"join-observations/v1";
+
+#[derive(Debug)]
+pub(super) struct Fixture {
+    holder: Daemon,
+    invitee: Daemon,
+    invite: api::Invite,
+    compact: bool,
+    issuer_paths: Paths,
+    issuer_addr: String,
+}
+
+#[given(regex = r"^the issuer has given the invitee an unused (full|compact) invitation$")]
+async fn invitation(s: &mut Lifecycle, format: String) {
+    let dir = s.local.directory.path();
+    let issuer_paths = Paths::at(dir.join("issuer"));
+    let holder_paths = Paths::at(dir.join("holder"));
+    let invitee_paths = Paths::at(dir.join("invitee"));
+    for paths in [&issuer_paths, &holder_paths, &invitee_paths] {
+        Keys::create_with_suite(paths, Hybrid::ID, None).unwrap();
+    }
+    let issuer = Daemon::start(&issuer_paths).await;
+    let holder = Daemon::start(&holder_paths).await;
+    s.name = "Release".into();
+    s.channel = issuer.create_group(&s.name).await.channel;
+    holder.join_writer(&issuer, &s.channel).await;
+    holder.wait_for_admission(&s.channel).await;
+    let compact = format == "compact";
+    let op = if compact {
+        "channel_invite_compact"
+    } else {
+        "channel_invite"
+    };
+    let invite = issuer
+        .call(json!({
+            "op": op, "channel": s.channel, "role": "reader", "history": "full",
+            "ttl_ms": 300_000, "uses": 1
+        }))
+        .await;
+    s.invitation = Some(Fixture {
+        holder,
+        invitee: Daemon::start(&invitee_paths).await,
+        invite: serde_json::from_value(invite).unwrap(),
+        compact,
+        issuer_paths,
+        issuer_addr: issuer.status().await.addr,
+    });
+    s.local.daemon = Some(issuer);
+}
+
+async fn wait_for_proof(daemon: &Daemon, s: &Lifecycle) {
+    let request = api::Request::ChannelLifecycleStatus {
+        channel: s.channel.clone(),
+    };
+    time::timeout(Duration::from_secs(45), async {
+        loop {
+            match client::call(&daemon.paths, &request).await {
+                Ok(value) => {
+                    let status: api::ChannelLifecycle = serde_json::from_value(value).unwrap();
+                    if status.state == api::ChannelLifecycleState::Deleted {
+                        assert_eq!(status.proof.as_deref(), Some(s.digest.as_str()));
+                        return;
+                    }
+                }
+                Err(client::Error::Api(e)) if e.code == "unknown_channel" => {}
+                Err(error) => panic!("{error}"),
+            }
+            time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the signed deletion did not arrive");
+}
+
+#[given("another member holds the signed deletion while the issuer is offline")]
+async fn offline(s: &mut Lifecycle) {
+    prepare(s, "a deletion".into()).await;
+    complete(s).await;
+    let fixture = s.invitation.as_ref().unwrap();
+    wait_for_proof(&fixture.holder, s).await;
+    s.local.daemon.take().unwrap().stop().await;
+}
+
+#[when("the invitee tries to join and exchanges messages with the holder in another group")]
+async fn try_join(s: &mut Lifecycle) {
+    let f = s.invitation.as_ref().unwrap();
+    let control = f.holder.create_group("Control").await.channel;
+    f.invitee.join_writer(&f.holder, &control).await;
+    f.invitee.wait_for_admission(&control).await;
+    if f.compact {
+        // Compact tokens carry no direct loopback address.
+        f.invitee
+            .call(json!({"op":"peer_add", "addr":f.issuer_addr}))
+            .await;
+    }
+    let result = client::call(
+        &f.invitee.paths,
+        &api::Request::ChannelJoin {
+            channel: f.invite.invite.clone(),
+        },
+    )
+    .await;
+    if f.compact {
+        assert!(
+            matches!(&result, Err(client::Error::Api(e)) if e.code == "compact_exchange"),
+            "{result:?}"
+        );
+    } else {
+        result.unwrap();
+    }
+    f.invitee.deliver(&f.holder, &control, "ping", &mut 0).await;
+    f.holder.deliver(&f.invitee, &control, "pong", &mut 0).await;
+}
+
+#[then("the invitation remains pending without membership or a deletion proof")]
+async fn pending(s: &mut Lifecycle) {
+    let f = s.invitation.as_ref().unwrap();
+    let list = f.invitee.call(json!({"op":"channel_list"})).await;
+    let channels: Vec<api::Channel> = serde_json::from_value(list["channels"].clone()).unwrap();
+    let group = channels
+        .iter()
+        .find(|entry| entry.channel == s.channel)
+        .unwrap();
+    assert!(!group.member);
+    assert!(
+        matches!(
+            group.join_stage,
+            Some(
+                api::JoinStage::ContactingIssuer
+                    | api::JoinStage::IssuerUnreachable
+                    | api::JoinStage::ExchangeIncomplete
+            )
+        ),
+        "{:?}",
+        group.join_stage
+    );
+    s.join_progress = airc_store::read_private(&f.invitee.paths.journal(), JOIN_PROGRESS)
+        .unwrap()
+        .unwrap();
+    if f.compact {
+        assert!(group.can_cancel_join);
+    } else {
+        assert!(
+            Saved::load(&f.invitee.paths)
+                .unwrap()
+                .joins
+                .contains(&f.invite.invite)
+        );
+    }
+    let status = f
+        .invitee
+        .try_call(json!({"op":"channel_lifecycle_status","channel":s.channel}))
+        .await;
+    if f.compact {
+        assert!(
+            matches!(&status, Err(client::Error::Api(e)) if e.code == "unknown_channel"),
+            "{status:?}"
+        );
+    } else {
+        assert_eq!(status.unwrap()["state"], "open");
+    }
+}
+
+#[when("the issuer returns and the invitee reconnects")]
+async fn reconnect(s: &mut Lifecycle) {
+    let f = s.invitation.as_ref().unwrap();
+    let issuer = Daemon::start(&f.issuer_paths).await;
+    f.invitee
+        .call(json!({"op":"peer_add","addr":issuer.status().await.addr}))
+        .await;
+    s.local.daemon = Some(issuer);
+}
+
+#[then("the invitee receives the signed deletion and cannot read the group")]
+async fn deleted(s: &mut Lifecycle) {
+    let f = s.invitation.take().unwrap();
+    wait_for_proof(&f.invitee, s).await;
+    let read = f
+        .invitee
+        .try_call(json!({"op":"message_read","channel":s.channel}))
+        .await;
+    assert!(
+        matches!(&read, Err(client::Error::Api(e)) if e.code == "deleted_channel"),
+        "{read:?}"
+    );
+    f.holder.stop().await;
+    s.local.daemon.replace(f.invitee).unwrap().stop().await;
+}
+
+#[then("the deleted group is absent from the invitee's channel list")]
+async fn absent(s: &mut Lifecycle) {
+    let list = s.local.running().call(json!({"op":"channel_list"})).await;
+    let channels: Vec<api::Channel> = serde_json::from_value(list["channels"].clone()).unwrap();
+    assert!(!channels.iter().any(|group| group.channel == s.channel));
+    assert!(
+        channels
+            .iter()
+            .any(|group| group.member && group.name.as_deref() == Some("Control"))
+    );
+}
+
+#[when("the stopped invitee has a stale join record from before deletion")]
+async fn stale(s: &mut Lifecycle) {
+    let invitee = s.local.daemon.take().unwrap();
+    let paths = invitee.paths.clone();
+    invitee.stop().await;
+    // A stopped backup must also work before rebuilding an older journal.
+    airc_daemon::backup(&paths, &s.local.directory.path().join("clean")).unwrap();
+    let (mut journal, _) = Journal::open(&paths).unwrap();
+    journal
+        .append_with_private(
+            &[],
+            [airc_store::Change::Put(JOIN_PROGRESS, &s.join_progress)],
+        )
+        .unwrap();
+}
+
+#[then("backup refuses to copy the stale join record")]
+fn refused(s: &mut Lifecycle) {
+    let dir = s.local.directory.path();
+    let to = dir.join("stale");
+    assert!(matches!(
+        airc_daemon::backup(&Paths::at(dir.join("invitee")), &to),
+        Err(airc_daemon::BackupError::PurgePending)
+    ));
+    assert!(!to.exists());
+}
+
+#[when("the invitee starts again")]
+async fn start(s: &mut Lifecycle) {
+    s.local.daemon =
+        Some(Daemon::start(&Paths::at(s.local.directory.path().join("invitee"))).await);
+}
+
+#[then("the invitee can back up the journal")]
+async fn backup(s: &mut Lifecycle) {
+    let _: api::Backup = s
+        .local
+        .running()
+        .request(api::Request::DaemonBackup {
+            to: api::BackupPath::from_path(&s.local.directory.path().join("recovered")),
+        })
+        .await;
+}

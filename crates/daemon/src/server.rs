@@ -62,11 +62,13 @@ mod subs;
 mod tasks;
 mod waiting;
 
-pub(crate) fn stopped_compact_reclamation_pending(
+pub(crate) fn stopped_invitation_reclamation_pending(
     paths: &Paths,
     closed: &BTreeSet<ChannelId>,
+    deleted: &BTreeSet<ChannelId>,
 ) -> Result<bool, state::Error> {
-    compact::stopped_reclamation_pending(paths, closed)
+    Ok(compact::stopped_reclamation_pending(paths, closed)?
+        || join::State::stopped_reclamation_pending(paths, deleted)?)
 }
 
 /// How often the node is advanced.
@@ -669,8 +671,15 @@ impl Shared {
                 core.node.take_outbound();
                 return false;
             }
-            let Core { node, journal, .. } = &mut *core;
-            if let Err(error) = driver::record(journal, node, &stored) {
+            let Core {
+                node,
+                journal,
+                join_observations,
+                ..
+            } = &mut *core;
+            if let Err(error) = driver::record(journal, node, &stored)
+                .and_then(|()| join_observations.reclaim_deleted(node, journal, &self.paths))
+            {
                 // An entry sent and not recorded would be written again
                 // at the same log position after a restart: a fork.
                 tracing::error!(%error, "the journal cannot be written; stopping");

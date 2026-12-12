@@ -87,3 +87,27 @@ Feature: Local submission of signed channel lifecycle decisions
       And the owner sees the member's proof receipt and signed deletion claim
       When the lifecycle daemon restarts
       Then the restored daemon holds the signed deletion and refuses group reads
+
+  Rule: Only the issuing daemon can answer an unused invitation after deletion
+
+    @offline_issuer
+    Scenario Outline: A <format> invitation waits for its issuer while another holder is online
+      Given the issuer has given the invitee an unused <format> invitation
+      And another member holds the signed deletion while the issuer is offline
+      When the invitee tries to join and exchanges messages with the holder in another group
+      Then the invitation remains pending without membership or a deletion proof
+      When the issuer returns and the invitee reconnects
+      Then the invitee receives the signed deletion and cannot read the group
+      And the journal and managed state finish local purge
+      And the deleted group is absent from the invitee's channel list
+      When the stopped invitee has a stale join record from before deletion
+      Then backup refuses to copy the stale join record
+      When the invitee starts again
+      Then the journal and managed state finish local purge
+      And the deleted group is absent from the invitee's channel list
+      And the invitee can back up the journal
+
+      Examples:
+        | format  |
+        | full    |
+        | compact |

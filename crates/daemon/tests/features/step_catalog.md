@@ -167,6 +167,17 @@ A wait also reads back the ordinary message before it checks the pending request
 | Then | `^the owner sees the member's proof receipt (alone\|and signed deletion claim)$` | [Lifecycle requests](../local_requests/lifecycle.rs) |
 | When | `the member releases the desktop settings lock` | [Lifecycle requests](../local_requests/lifecycle.rs) |
 | Then | `the member's countdown is gone` | [Lifecycle requests](../local_requests/lifecycle.rs) |
+| Given | `^the issuer has given the invitee an unused (full\|compact) invitation$` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Given | `another member holds the signed deletion while the issuer is offline` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee tries to join and exchanges messages with the holder in another group` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitation remains pending without membership or a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the issuer returns and the invitee reconnects` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee receives the signed deletion and cannot read the group` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the deleted group is absent from the invitee's channel list` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the stopped invitee has a stale join record from before deletion` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `backup refuses to copy the stale join record` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee starts again` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the invitee can back up the journal` | [Invitation lifecycle](../local_requests/invitation.rs) |
 
 ## Prepare and check signing journals
 

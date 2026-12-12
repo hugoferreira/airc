@@ -195,7 +195,8 @@ Two procedures give a consistent copy:
   and `journal_version` (null without a journal). `--plain` prints the
   directory. The command returns `history_purge_pending` while a deletion
   still has journal or managed-file reclamation due, or a closed group's
-  full or compact invitation still awaits reclamation. A running snapshot
+  full or compact invitation still awaits reclamation. This includes stale
+  join progress for a deleted group in a stopped journal. A running snapshot
   can return `backup_pending` while a local update awaits journal commit.
   The desktop settings are checked before the destination is created. The
   copy uses the exact bytes checked at admission.
@@ -702,6 +703,12 @@ bob$   airc message read ops --wait 30 --ack
 
 - Bob's daemon connects to Alice's, asks to be admitted, and repeats the request every 2 s until it is a member. Alice's daemon writes the grant while it runs.
 - An invitation admits `--uses` identities (default 1) within `--ttl` seconds (default one day). An operator can invite with history from admission. An admin can also invite with full history. Invitation rules are in [Invitations](protocol.md#invitations).
+
+An unused invitation can retrieve a deletion proof only from its issuer.
+If the issuer is offline, the join can remain pending even when another
+holder of the proof is online. After verifying the deletion, the daemon
+removes the group from the channel list and reclaims its join progress.
+`airc channel lifecycle CHANNEL` still reports the deletion and proof digest.
 
 Without an invitation, three tokens are exchanged, and Alice decides whom she admits:
 

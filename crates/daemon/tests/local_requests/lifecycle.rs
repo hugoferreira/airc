@@ -1,5 +1,8 @@
 //! Lifecycle requests exercised through the local socket with detached approvals.
 
+#[path = "invitation.rs"]
+mod invitation;
+
 use std::time::Duration;
 
 use airc_api::{api, client, text};
@@ -22,6 +25,8 @@ use crate::common::Daemon;
 #[derive(Debug, Default, World)]
 struct Lifecycle {
     local: Local,
+    invitation: Option<invitation::Fixture>,
+    join_progress: Vec<u8>,
     restored_owner: Option<Daemon>,
     desktop_lock: Option<std::fs::File>,
     channel: String,
