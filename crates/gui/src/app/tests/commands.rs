@@ -683,6 +683,61 @@ pub(super) fn submit_lifecycle(
 }
 
 #[test]
+fn the_channel_window_lists_the_endpoint_that_applied_the_archive() {
+    let fixture = Fixture::new(3);
+    let paths = fixture.state("archive-holder");
+    let guest = fixture.state("archive-reader");
+    let daemon = fixture.start(&paths);
+    let reader = fixture.start(&guest);
+    let endpoint = reader
+        .call_as::<api::Status>(&Request::Status)
+        .unwrap()
+        .endpoint;
+    let channel = daemon.create("Shared archive");
+    daemon.share(&reader, &channel);
+    reader.send(&channel, "Joined", &[]);
+    let mut screen = Screen::new(&paths);
+    screen.until("Shared archive");
+    screen.chat.select(Stream::main(channel.clone()));
+    screen.until("Joined");
+    screen.click_control(Id::unique("conversation-options"));
+    screen.click("Archive & delete…");
+    screen.until("Preview archive");
+
+    let preview: api::ChannelArchivePreview = daemon
+        .call_as(&Request::ChannelArchivePreview {
+            channel: channel.clone(),
+            accept_partial: false,
+            wait_ms: 0,
+        })
+        .unwrap();
+    submit_lifecycle(
+        &daemon,
+        &paths,
+        preview.proposal.unwrap(),
+        Some(&preview.boundary),
+    );
+    let lifecycle = Request::ChannelLifecycleStatus {
+        channel: channel.clone(),
+    };
+    daemon.until(&lifecycle, "the member's signed archive claim", |status| {
+        status["archive_claim_peers"][0] == endpoint
+    });
+    screen.click("Refresh status");
+    screen.click("Signed archive claims at last refresh (1)");
+    screen.until("claimed to have applied this archive boundary");
+    screen.until(&endpoint);
+
+    let deletion = daemon
+        .call_as(&Request::ChannelDeletePrepare { channel })
+        .unwrap();
+    submit_lifecycle(&daemon, &paths, deletion, None);
+    let selected: api::ChannelLifecycle = daemon.call_as(&lifecycle).unwrap();
+    assert_eq!(selected.state, api::ChannelLifecycleState::Deleted);
+    assert!(selected.archive_claim_peers.is_empty());
+}
+
+#[test]
 fn deleting_a_forward_source_removes_its_preview_from_the_open_destination() {
     let fixture = Fixture::new(3);
     let paths = fixture.state("forward-deletion");

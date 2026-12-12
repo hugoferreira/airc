@@ -705,7 +705,10 @@ sub-channel outside the cut falls back to the retained archive history
 and that the selected group closes on deletion. A second desktop test
 exports both draft formats, loads signed proofs, refuses another group
 or daemon identity, and confirms closure and local purge in the Channel
-window.
+window. A [two-daemon desktop test](../../crates/gui/src/app/tests/commands.rs)
+expands the signed archive claims after refresh and checks the member's
+endpoint. When a deletion supersedes the archive, the daemon stops
+listing the archive claim without a restart.
 
 The [restore scenario](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
 starts two loopback daemons from separate backups. The owner's stopped
