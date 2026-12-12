@@ -102,12 +102,9 @@ impl Mailbox {
             TransportKind::Iroh,
             Box::new(OsEntropy),
         );
-        if let Some(state) = contents.checkpoint {
-            replica.restore_checkpoint(&state).unwrap();
-        }
-        for entry in contents.records {
-            replica.restore(entry).unwrap();
-        }
+        replica
+            .restore_journal(contents.checkpoint.as_ref(), contents.records)
+            .unwrap();
         replica.export(&channel, &id)
     }
 
@@ -122,10 +119,16 @@ impl Mailbox {
     /// Whether the mailbox's database or its write-ahead log contains
     /// `bytes`, read from the files as they are.
     fn stores(&self, bytes: &[u8]) -> bool {
-        let path = self.state.path().join("journal.db");
-        let mut held = std::fs::read(&path).unwrap_or_default();
-        held.extend(std::fs::read(path.with_extension("db-wal")).unwrap_or_default());
-        held.windows(bytes.len()).any(|window| window == bytes)
+        let path = Paths::at(self.state.path()).journal();
+        let contains = |file: &[u8]| file.windows(bytes.len()).any(|window| window == bytes);
+        if contains(&std::fs::read(&path).unwrap()) {
+            return true;
+        }
+        match std::fs::read(path.with_extension("db-wal")) {
+            Ok(wal) => contains(&wal),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => panic!("cannot inspect mailbox WAL: {error}"),
+        }
     }
 
     /// Waits until [`Mailbox::stores`] answers `expected` for `bytes`.
@@ -595,7 +598,10 @@ fn sponsored_mailbox_at_its_ceiling_delivers_deletion_after_restart() {
     mailbox.holds(&addr, &group, &held);
     owner.until(&["mailbox", "list"], |list| {
         let registration = &list["registrations"][0];
-        registration["active"] == true && registration["connected"] == true
+        registration["channel"] == group
+            && registration["endpoint"] == endpoint
+            && registration["active"] == true
+            && registration["connected"] == true
     });
     writer.stop();
     mailbox.stop();
@@ -618,13 +624,12 @@ fn sponsored_mailbox_at_its_ceiling_delivers_deletion_after_restart() {
     assert_eq!(full["endpoint"], endpoint);
     assert!(mailbox.status()["stalled_since_ms"].is_u64());
     owner.json(&["peer", "add", &loopback_address(&full)]);
-    let received = owner.until(&lifecycle, |s| {
-        s["proof_peers"] == serde_json::json!([endpoint])
-    });
+    let mailbox_peer = serde_json::json!([endpoint]);
+    let received = owner.until(&lifecycle, |s| s["proof_peers"] == mailbox_peer);
     assert_eq!(received["proof"], digest);
     assert!(received.get("deletion_claim_peers").is_none());
-    owner.stop();
     mailbox.until_stores(ciphertext, false);
+    owner.stop();
     mailbox.stop();
     let (deleted, pending) =
         Journal::inspect_history_purge(&Paths::at(mailbox.state.path())).unwrap();
@@ -640,7 +645,10 @@ fn sponsored_mailbox_at_its_ceiling_delivers_deletion_after_restart() {
     let restarted = mailbox.start_with(&[], &sponsor, &[]);
     assert_eq!(restarted["endpoint"], endpoint);
     assert_eq!(restarted["peer_auth_key"], ready["peer_auth_key"]);
-    let applied = writer.until(&lifecycle, |s| s["purge"] == "complete");
+    let applied = writer.until(&lifecycle, |s| {
+        s["purge"] == "complete" && s["proof_peers"] == mailbox_peer
+    });
+    assert!(applied.get("deletion_claim_peers").is_none());
     assert_eq!(applied["state"], "deleted");
     assert_eq!(applied["proof"], digest);
     assert_eq!(
