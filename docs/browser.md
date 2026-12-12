@@ -82,8 +82,10 @@ loopback tests. For the browser check, install `playwright-core` in a
 temporary directory. Use a local Chromium executable. The script runs
 a new temporary daemon, creates a short-lived self-signed test certificate
 with OpenSSL and permits that certificate only in the disposable test
-context. It checks a writer send, guest registration and withdrawal, web
-frames and browser storage. Build the release bundle first.
+context. It checks writer attribution, two tabs, sign-out, replacement,
+revocation, guest re-entry and withdrawal, web frames and browser storage.
+It simulates visibility changes and supplies a test clipboard so the
+guest token stays off the system clipboard. Build the release bundle first.
 
 ```sh
 deps=$(mktemp -d)

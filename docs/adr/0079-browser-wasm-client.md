@@ -270,10 +270,13 @@ administration continue when browser capacity is full.
 ## Verification
 
 A release WASM build ran in headless Chrome over loopback HTTPS and WSS.
-The [browser rehearsal](../web/smoke.cjs) checked a writer's attribution,
-guest admission and withdrawal, empty browser stores and absence of the
-private token from observed WebSocket frames and console messages.
-It used a disposable test certificate. The UI selects the main stream.
+The [browser rehearsal](../../web/smoke.cjs) checked writer attribution,
+sign-out in one tab, replacement and revocation in the other, guest
+re-entry with the original identity and deadline, and withdrawal across
+both tabs. It checked for empty browser stores and private tokens in
+observed WebSocket frames and console messages. It used a disposable
+test certificate and simulated tab visibility events to require a new
+connection on resume. The UI selects the main stream.
 
 Run `cargo test -p airc-cli --test cli -- browser_` for loopback WebSocket
 admission, a native peer observing helper authorship, filtered history and

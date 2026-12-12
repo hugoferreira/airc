@@ -43,22 +43,31 @@ async function run() {
         await once(proxy.stdout,"data");
         browser = await chromium.launch({executablePath:process.env.CHROME,headless:true,args:["--enable-unsafe-swiftshader"]});
         const context = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:960,height:720}});
-        const page = await context.newPage();
-        page.setDefaultTimeout(12000);
+        context.setDefaultTimeout(12000);
         let exposed = false, errors = 0;
-        page.on("pageerror",()=>{errors++;});
-        page.on("console",m=>{exposed ||= m.text().includes(token);});
-        page.on("websocket",ws=>{
-            for(const direction of ["framesent","framereceived"]) ws.on(direction,({payload})=>{
-                exposed ||= String(payload).includes(token) || String(payload).includes("epoch_key");
+        const inspect = value => {
+            exposed ||= String(value).includes("web:v1.") || String(value).includes("epoch_key");
+        };
+        async function openTab() {
+            const tab = await context.newPage();
+            tab.on("pageerror",()=>{errors++;});
+            tab.on("console",m=>inspect(m.text()));
+            tab.on("websocket",ws=>{
+                for(const direction of ["framesent","framereceived"]) ws.on(direction,({payload})=>inspect(payload));
             });
-        });
-        await page.goto(origin);
-        await page.locator("#guests button").waitFor();
-        await page.fill("#token",token);
-        await page.click("#signin");
-        await page.locator("#access").filter({hasText:"Writer"}).waitFor();
-        assert.equal(await page.inputValue("#token"),"");
+            await tab.goto(origin);
+            await tab.locator("#guests button").waitFor();
+            return tab;
+        }
+        async function login(tab, key) {
+            await tab.fill("#token",key);
+            await tab.click("#signin");
+            assert.equal(await tab.inputValue("#token"),"");
+        }
+        const writer = tab => tab.locator("#access").filter({hasText:"Writer"}).waitFor();
+        const page = await openTab();
+        await login(page,token);
+        await writer(page);
         await delay(500);
         const canvas = await page.locator("#chat").boundingBox();
         await page.mouse.click(canvas.x+110,canvas.y+canvas.height-34);
@@ -71,19 +80,65 @@ async function run() {
         }
         assert.ok(sent && sent.author===helper,"browser writer attribution");
         console.log("Writer proof, chat and attribution passed");
+        const second = await openTab();
+        await login(second,token);
+        await writer(second);
         await page.click("#logout");
+        await page.locator("#guests button").waitFor();
+        // Headless Chromium keeps both tabs visible. Drive the visibility
+        // events explicitly and require a real new connection on return.
+        const visibility = hidden => second.evaluate(value=>{
+            if (value) Object.defineProperty(document,"hidden",{value:true,configurable:true});
+            else delete document.hidden;
+            document.dispatchEvent(new Event("visibilitychange"));
+        },hidden);
+        await visibility(true);
+        assert.ok(await second.isHidden("#room"));
+        assert.equal(await second.textContent("#access"),"");
+        await Promise.all([second.waitForEvent("websocket"),visibility(false)]);
+        await writer(second);
+        const replacement = cli("web","issue",helper,"--origin",origin,"--replace",id);
+        await second.locator("#signin").waitFor();
+        assert.equal(await second.textContent("#access"),"");
+        await login(second,token);
+        await second.locator("#notice").filter({hasText:/Session (unavailable|ended)/}).waitFor();
+        await login(second,replacement.token);
+        await writer(second);
+        cli("web","revoke",replacement.id);
+        await second.locator("#signin").waitFor();
+        console.log("Two tabs, sign-out, resume, replacement and revocation passed");
         await page.locator("#guests button").click();
         await page.locator("#access").filter({hasText:"Guest reader"}).waitFor();
         assert.ok(await page.isVisible("#copy"));
+        // Keep the test token off the system clipboard.
+        await page.evaluate(()=>{
+            Object.defineProperty(navigator,"clipboard",{
+                value:{writeText:async value=>{ window.testCopy=value; }},
+            });
+        });
+        await page.click("#copy");
+        const copied = await page.evaluate(()=>{
+            const key = window.testCopy;
+            delete window.testCopy;
+            return key;
+        });
+        assert.ok(copied?.startsWith("web:v1.") && copied.length===71);
+        await login(second,copied);
+        await second.locator("#access").filter({hasText:"Guest reader"}).waitFor();
+        const expiry = async tab => (await tab.textContent("#expires")).split(" · ")[0];
+        assert.equal(await expiry(second),await expiry(page));
+        assert.equal(await page.getAttribute("#access","title"),await second.getAttribute("#access","title"));
         cli("web","withdraw",group);
         await page.locator("#signin").waitFor();
-        assert.equal(await page.url(),origin+"/");
+        await second.locator("#signin").waitFor();
+        for(const tab of [page,second]) {
+            assert.equal(tab.url(),origin+"/");
+            assert.deepEqual(await tab.evaluate(async()=>[localStorage.length,sessionStorage.length,(await caches.keys()).length,(await indexedDB.databases()).length]),[0,0,0,0]);
+        }
         assert.deepEqual(await context.cookies(),[]);
-        assert.deepEqual(await page.evaluate(async()=>[localStorage.length,sessionStorage.length,(await caches.keys()).length,(await indexedDB.databases()).length]),[0,0,0,0]);
         assert.equal(exposed,false);
         assert.equal(errors,0);
-        cli("web","revoke",id);
-        console.log("Guest registration, withdrawal, frame and storage checks passed");
+        console.log("Guest re-entry, withdrawal, frame and storage checks passed");
     } finally {
         await browser?.close();
         proxy?.kill();
