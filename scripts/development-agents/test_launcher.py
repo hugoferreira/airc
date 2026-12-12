@@ -221,13 +221,25 @@ class LauncherTest(unittest.TestCase):
         base = runtime.run(*git, "commit-tree", tree, "-m", "Base")
         runtime.run(*git, "update-ref", "refs/heads/master", base)
         self.state.update(base=base, sandbox="workspace-write", fixture=False, push_approved=True)
+        intermediate = None
 
         def local_delivery(*args, command, data, **kwargs):
             with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TMPDIR=tmp):
+                if intermediate:
+                    # Advance master after the preflight lookup, just before Git opens the push.
+                    os.environ.update(TEST_REMOTE=str(remote), TEST_TIP=intermediate)
+                    command[2] = """
+                    git() {
+                        if test "$1" = push; then
+                            command git -C "$TEST_REMOTE" update-ref refs/heads/master "$TEST_TIP"
+                        fi
+                        command git "$@"
+                    }
+                    """ + command[2]
                 return runtime.run(*command, data=data)
 
         def publish(message, destination="master", dry_run=False):
-            head = runtime.run(*git, "commit-tree", tree, "-p", base, "-m", message)
+            head = runtime.run(*git, "commit-tree", tree, "-p", intermediate or base, "-m", message)
             runtime.run(*git, "update-ref", "refs/heads/topic", head)
             bundle = subprocess.check_output([*git, "bundle", "create", "-", f"{base}..topic"])
             self.state["push_target"] = destination
@@ -249,6 +261,11 @@ class LauncherTest(unittest.TestCase):
                 publish("Duplicate", branch)
             self.assertEqual(runtime.run(*git, "rev-parse", "master"), first)
             self.assertEqual(runtime.run(*git, "rev-parse", branch), second)
+            self.state["base"] = base = first
+            intermediate = runtime.run(*git, "commit-tree", tree, "-p", base, "-m", "Intermediate")
+            with self.assertRaises(RuntimeError):
+                publish("Includes intermediate")
+            self.assertEqual(runtime.run(*git, "rev-parse", "master"), intermediate)
 
     def test_dirty_checkout_is_never_published(self):
         with (

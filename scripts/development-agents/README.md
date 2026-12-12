@@ -41,8 +41,9 @@ and `run` for the paused assignment.
 
 **Use `--push-master` to authorise a direct push for one coding session.**
 Both `develop` and `run` accept this option. The launcher checks that
-GitHub's `master` still matches the assignment base and uses an ordinary
-fast-forward push. If another writer has advanced `master`, the commits
+the proposed commit descends from the assignment base. An explicit Git
+lease requires `master` to match that base at push time. This permits
+only a fast-forward. If another writer has advanced `master`, the commits
 stay in the workspace volume for review. Start the next assignment from
 the updated revision.
 

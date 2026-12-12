@@ -190,11 +190,13 @@ def push(state, head, data, *, dry_run=False):
                 printf 'stale'
                 exit 0
             fi
-            git push -q ${5:+"$5"} "$1" "$3:$ref"
+            expected="$2"
         else
             test -z "$(git ls-remote --refs "$1" "$ref")"
-            git push -q ${5:+"$5"} --force-with-lease="$ref:" "$1" "$3:$ref"
+            expected=""
         fi
+        # Ancestry above guarantees a fast-forward. The lease binds the update to that base.
+        git push -q ${5:+"$5"} --force-with-lease="$ref:$expected" "$1" "$3:$ref"
         if test -z "$5"; then
             test "$(git ls-remote --refs "$1" "$ref" | cut -f1)" = "$3"
         fi
