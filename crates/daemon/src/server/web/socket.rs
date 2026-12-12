@@ -77,6 +77,22 @@ impl Limits {
     }
 }
 
+// A failed accept belongs to this attempt. Dropping the listener task
+// would also drop its JoinSet and abort every authenticated tab.
+async fn accept_with_retry<T, F: Future<Output = std::io::Result<T>>>(
+    mut accept: impl FnMut() -> F,
+) -> T {
+    loop {
+        match accept().await {
+            Ok(client) => return client,
+            Err(error) => {
+                tracing::warn!(%error, "browser accept failed, retrying");
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+    }
+}
+
 pub(in crate::server) async fn start(
     options: Option<(u16, String)>,
     shared: &Arc<Shared>,
@@ -107,8 +123,7 @@ pub(in crate::server) async fn start(
             tokio::select! {
                 biased;
                 Some(_) = clients.join_next(), if !clients.is_empty()=>{},
-                result=listener.accept()=>{
-                    let Ok((stream,_))=result else {break};
+                (stream, _) = accept_with_retry(|| listener.accept()) => {
                     let Ok(slot)=pending.clone().try_acquire_owned() else {continue};
                     let shared=shared.clone();
                     let origin=origin.clone();
@@ -291,7 +306,9 @@ async fn serve(ws: &mut Socket, shared: &Shared, id: LoginId) -> Option<()> {
         }
         let op = match op {
             Some(op) => {
-                follow = None;
+                if !matches!(op, Operation::Status {}) {
+                    follow = None;
+                }
                 op
             }
             None => match follow.take() {
@@ -339,6 +356,26 @@ async fn serve(ws: &mut Socket, shared: &Shared, id: LoginId) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn aborted_accept_retries_on_the_same_listener() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = TcpStream::connect(address).await.unwrap();
+        let mut abort = true;
+        let (_, peer) = accept_with_retry(|| {
+            let fail = std::mem::take(&mut abort);
+            let listener = &listener;
+            async move {
+                if fail {
+                    return Err(std::io::ErrorKind::ConnectionAborted.into());
+                }
+                listener.accept().await
+            }
+        })
+        .await;
+        assert_eq!(peer, client.local_addr().unwrap());
+    }
+
     #[test]
     fn slots_release_on_task_cancellation() {
         let sessions = Arc::new(Count::default());

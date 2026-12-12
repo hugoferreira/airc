@@ -155,6 +155,8 @@ fn browser_writer_and_guest_use_distinct_epochs_and_fixed_deadlines() {
         before: None,
         sub: None,
     });
+    guest.send(Op::Status {});
+    assert!(matches!(guest.next(), Event::Status(current) if current == status));
     writer.send(send());
     assert!(matches!(writer.next(), Event::Sent));
     let Event::Page(page) = guest.next() else {
@@ -361,6 +363,31 @@ fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
         issuer.json(&["web", "withdraw", &group]);
         issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
     }
+}
+
+#[test]
+fn browser_quiet_offer_is_silent_and_still_enables_guests() {
+    let mut issuer = Party::new("web-quiet");
+    let port = start(&mut issuer);
+    let group = text(&issuer.json(&["channel", "create", "quiet"]), "channel");
+    issuer
+        .assert(
+            &[
+                "--quiet",
+                "web",
+                "offer",
+                &group,
+                "--origin",
+                ORIGIN,
+                "--allow-anonymous",
+            ],
+            None,
+        )
+        .success()
+        .stdout("")
+        .stderr("");
+    let (_, offers) = Browser::open(port);
+    assert_eq!(offers[0].group, group);
 }
 
 #[test]

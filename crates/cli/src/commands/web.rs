@@ -74,7 +74,7 @@ pub(super) fn execute(
             ttl,
             allow_anonymous: _,
         } => {
-            if mode != Mode::Json {
+            if matches!(mode, Mode::Text | Mode::Plain) {
                 eprintln!(
                     "Anyone who reaches this offer can read new group chat. Keep offers disabled on groups used for reviewed public sessions."
                 );
