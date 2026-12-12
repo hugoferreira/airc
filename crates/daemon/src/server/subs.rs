@@ -248,7 +248,7 @@ impl Shared {
         core.store_saved_or_warn(&self.paths, "removed helper read positions");
     }
 
-    fn record(
+    pub(super) fn record(
         &self,
         core: &mut Core,
         channel: &ChannelId,

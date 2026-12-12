@@ -112,6 +112,7 @@ pub(super) fn prepare_core(
     }
 
     let marker = state::signing::check(paths, &mut node, state::signing::Scope::Full, now())?;
+    let mut web = super::web::State::load(&journal, paths)?;
     let mut compact = super::compact::State::load(&journal, paths)?;
     let mut join_observations = super::join::State::load(&journal, paths)?;
     if join_observations.seed(&saved, &compact, now()) {
@@ -119,6 +120,8 @@ pub(super) fn prepare_core(
     }
     let stored = node.take_stored();
     if restored || marker.restored {
+        web.invalidate_all();
+        web.store(&mut journal, &[])?;
         compact.after_restore();
         compact.store(&mut journal, &stored, None)?;
     } else {
@@ -139,9 +142,11 @@ pub(super) fn prepare_core(
             owner_pins,
             profile,
             token_name: None,
+            owner_changes: Default::default(),
             journal,
             lifecycle_uploads: Default::default(),
             join_observations,
+            web,
             compact,
             contact_references: Default::default(),
             invitation_approvals: Default::default(),

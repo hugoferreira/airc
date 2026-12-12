@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use airc_daemon::{Options, run};
+use airc_daemon::{Options, run_with_browser};
 use airc_net::Relays;
 use airc_state::Paths;
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
@@ -13,9 +13,23 @@ use crate::common::Party;
 const STOP_AT: &str = "AIRC_TEST_CRASH_AT";
 const STATE_DIR: &str = "AIRC_TEST_CRASH_STATE_DIR";
 const RELAY: &str = "AIRC_TEST_CRASH_RELAY";
+const WEB_PORT: &str = "AIRC_TEST_CRASH_WEB_PORT";
+const WEB_ORIGIN: &str = "AIRC_TEST_CRASH_WEB_ORIGIN";
 pub(super) const STOPPED: i32 = 86;
 
 pub(super) fn start(party: &mut Party, event: &str, relay: Option<&str>) {
+    party.start_daemon_command(command(party, event, relay));
+}
+
+pub(super) fn start_browser(party: &mut Party, event: &str, port: u16, origin: &str) {
+    let mut child = command(party, event, None);
+    child
+        .env(WEB_PORT, port.to_string())
+        .env(WEB_ORIGIN, origin);
+    party.start_daemon_command(child);
+}
+
+fn command(party: &Party, event: &str, relay: Option<&str>) -> Command {
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
         .args([
@@ -26,11 +40,14 @@ pub(super) fn start(party: &mut Party, event: &str, relay: Option<&str>) {
         ])
         .env(STATE_DIR, &party.dir)
         .env(STOP_AT, event);
-    child.env_remove(RELAY);
+    child
+        .env_remove(RELAY)
+        .env_remove(WEB_PORT)
+        .env_remove(WEB_ORIGIN);
     if let Some(url) = relay {
         child.env(RELAY, url);
     }
-    party.start_daemon_command(child);
+    child
 }
 
 struct StopOn(String);
@@ -54,7 +71,10 @@ async fn daemon_stops_at_the_requested_journal_boundary() {
     let relay = std::env::var(RELAY).ok();
     let direct = relay.is_none();
     tracing::subscriber::set_global_default(Registry::default().with(StopOn(event))).unwrap();
-    run(
+    let browser = std::env::var(WEB_PORT)
+        .ok()
+        .map(|port| (port.parse().unwrap(), std::env::var(WEB_ORIGIN).unwrap()));
+    run_with_browser(
         Options {
             paths,
             relays: relay.map_or(Relays::Disabled, |url| Relays::Custom(vec![url])),
@@ -70,6 +90,7 @@ async fn daemon_stops_at_the_requested_journal_boundary() {
             restored: false,
             program_check: None,
         },
+        browser,
         || eprintln!("airc: daemon running for journal recovery"),
     )
     .await

@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed on 2026-12-12. The browser client, login protocol and anonymous
-guest admission are unimplemented. Revised after security design review. The
-resource limits below are proposed defaults awaiting measurement.
+Proposed on 2026-12-12. The shared login codec, browser frames and [local administration](../daemon.md#browser-administration) are implemented.
+The loopback WebSocket listener and guest admission are implemented.
+The [WASM client](../browser.md) runs against a local HTTPS proxy.
+Production deployment and sustained load measurements remain open.
 
 ## Context
 
@@ -102,6 +103,12 @@ retain their separate formats and purposes.
    rules](0029-helper-process-isolation.md). Apply both the current role
    and the login ceiling on each operation. Show the group, acting identity,
    issuer, role and expiry. Reconnect with a fresh proof.
+
+The signed bytes start with ASCII `airc/web-login/v1` and a zero byte.
+Append a compact UTF-8 JSON array of version number 1, origin, purpose,
+ID and challenge. Guest registration adds offer ID, revision, group token
+and public key. IDs and nonces are arrays of byte values. Keys and
+signatures use unpadded base64url. Each JSON frame has one `v1` member.
 
 Keep the seed and private views in memory only. Clear the input after import.
 On sign-out or invalidation cancel reconnects and clear the seed, rendered
@@ -262,7 +269,32 @@ administration continue when browser capacity is full.
 
 ## Verification
 
-All checks are pending.
+A release WASM build ran in headless Chrome over loopback HTTPS and WSS.
+The [browser rehearsal](../../web/smoke.cjs) checked writer attribution,
+sign-out in one tab, replacement and revocation in the other, guest
+re-entry with the original identity and deadline, and withdrawal across
+both tabs. It checked for empty browser stores and private tokens in
+observed WebSocket frames and console messages. It used a disposable
+test certificate and simulated tab visibility events to require a new
+connection on resume. The UI selects the main stream.
+
+Run `cargo test -p airc-cli --test cli -- browser_` for loopback WebSocket
+admission, a native peer observing helper authorship, filtered history and
+previews, guest write refusal, restart, revocation, two idle tabs, origin
+refusal, proof replay on another connection and declared restore.
+
+The same process tests stop the issuer after seat reservation, after
+encrypted staging, just before the grant transaction and just after it.
+Only the committed login survives a restart. Other cases exercise
+the four-seat limit, the eight-grant rolling limit across two restarts,
+direct-channel offer refusal, edited and retracted previews, an unchanged
+guest cursor for inaccessible changes, a signed archive across a live
+session and deletion. Daemon unit tests use explicit millisecond values
+for the effective deadline before, at and after expiry.
+
+The shared codec tests cover malformed tokens, both proof purposes, changed
+fields and refusal of unknown operations and identity overrides. Run
+`cargo test -p airc-web`. The remaining checks follow.
 
 - **Login and attribution.** Build for `wasm32-unknown-unknown`. Compare
   native and WASM token and proof vectors for both purposes. Reject malformed
