@@ -1,9 +1,9 @@
 //! Browser-only conversation client. The page owns socket and visibility events.
 #![cfg(any(target_arch = "wasm32", test))]
-use airc_web::{Event, Operation, Page};
+use airc_web::{Event, Operation, Page, Status};
 #[cfg(target_arch = "wasm32")]
 use {
-    airc_web::{Offer, Request, Response, Status, Token},
+    airc_web::{Offer, Request, Response, Token},
     eframe::egui,
     std::{cell::RefCell, rc::Rc},
     wasm_bindgen::prelude::*,
@@ -13,22 +13,21 @@ use {
 #[cfg(target_arch = "wasm32")]
 mod conversation;
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Default)]
 enum Pending {
     #[default]
     Idle,
-    Read,
+    Refresh,
+    Navigate,
     Send,
-    // A refusal can belong to the preceding follow. Wait for the
-    // ordered latest-page response before allowing another edit.
-    RecoverSend,
+    ConfirmRead(Option<Page>),
+    ConfirmSend(bool),
 }
 
 #[derive(Default)]
 struct View {
     #[cfg(target_arch = "wasm32")]
     socket: Option<WebSocket>,
-    #[cfg(target_arch = "wasm32")]
     status: Option<Status>,
     page: Option<Page>,
     before: Option<String>,
@@ -53,12 +52,22 @@ impl View {
     }
 
     fn busy(&self) -> bool {
-        self.pending != Pending::Idle
+        !matches!(self.pending, Pending::Idle)
     }
 
     fn read(&mut self, before: Option<String>) -> Operation {
-        self.pending = Pending::Read;
+        self.pending = Pending::Navigate;
         self.before = before;
+        self.read_request()
+    }
+
+    fn refresh(&mut self) -> Operation {
+        self.pending = Pending::Refresh;
+        self.before = None;
+        self.read_request()
+    }
+
+    fn read_request(&self) -> Operation {
         Operation::Read {
             before: self.before.clone(),
             sub: self.sub.clone(),
@@ -79,45 +88,82 @@ impl View {
         })
     }
 
+    fn follow(&mut self, page: Page) -> Operation {
+        self.pending = Pending::Idle;
+        let follow = Operation::Follow {
+            cursor: page.cursor.clone(),
+            before: self.before.clone(),
+            sub: self.sub.clone(),
+        };
+        self.page = Some(page);
+        follow
+    }
+
+    fn sent(&mut self) -> Operation {
+        self.reply = None;
+        self.draft.clear();
+        self.refused = false;
+        self.refresh()
+    }
+
+    fn refused(&mut self) -> Option<Operation> {
+        self.refused = true;
+        if self.before.is_none() && self.sub.is_none() {
+            // Do not retry a refused latest-page read indefinitely.
+            self.pending = Pending::Idle;
+            return None;
+        }
+        self.sub = None;
+        Some(self.refresh())
+    }
+
+    // Read and Send cancel Follow, but its reply may already be in flight.
+    // On an ambiguous reply, ask for Status once. The last reply before
+    // that unchanged status belongs to the new request. Sent is unambiguous.
     fn update(&mut self, event: Event) -> Option<Operation> {
-        match event {
-            // A follow can already be on the wire when a send supersedes it.
-            Event::Page(page) if self.pending != Pending::Send => {
-                self.pending = Pending::Idle;
-                let follow = Operation::Follow {
-                    cursor: page.cursor.clone(),
-                    before: self.before.clone(),
-                    sub: self.sub.clone(),
-                };
-                self.page = Some(page);
-                Some(follow)
+        match (&mut self.pending, event) {
+            (
+                Pending::Navigate | Pending::ConfirmRead(_),
+                event @ (Event::Page(_) | Event::Refused),
+            ) => {
+                let first = matches!(self.pending, Pending::Navigate);
+                self.pending = Pending::ConfirmRead(match event {
+                    Event::Page(page) => Some(page),
+                    _ => None,
+                });
+                first.then_some(Operation::Status {})
             }
-            Event::Sent if matches!(self.pending, Pending::Send | Pending::RecoverSend) => {
-                self.reply = None;
-                self.draft.clear();
-                self.refused = false;
-                if self.pending == Pending::RecoverSend {
-                    self.pending = Pending::Read;
-                    None
-                } else {
-                    Some(self.read(None))
-                }
+            (Pending::Send, Event::Refused) => {
+                self.pending = Pending::ConfirmSend(false);
+                Some(Operation::Status {})
             }
-            Event::Refused => {
+            (Pending::ConfirmSend(sent), Event::Sent) => {
+                *sent = true;
+                None
+            }
+            (Pending::Send, Event::Sent) => Some(self.sent()),
+            (Pending::Idle | Pending::Refresh, Event::Page(page)) => Some(self.follow(page)),
+            (Pending::Idle | Pending::Refresh, Event::Refused) => self.refused(),
+            _ => None,
+        }
+    }
+
+    fn access(&mut self, status: Status) -> Option<Operation> {
+        if self.status.as_ref() != Some(&status) {
+            self.clear();
+            self.status = Some(status);
+            return Some(self.refresh());
+        }
+        match &mut self.pending {
+            Pending::ConfirmRead(result) => match result.take() {
+                Some(page) => Some(self.follow(page)),
+                None => self.refused(),
+            },
+            Pending::ConfirmSend(true) => Some(self.sent()),
+            Pending::ConfirmSend(false) => {
                 self.refused = true;
-                let sending = self.pending == Pending::Send;
-                if sending || self.before.is_some() || self.sub.is_some() {
-                    self.sub = None;
-                    let read = self.read(None);
-                    if sending {
-                        self.pending = Pending::RecoverSend;
-                    }
-                    Some(read)
-                } else {
-                    // Do not retry a refused latest-page read indefinitely.
-                    self.pending = Pending::Idle;
-                    None
-                }
+                self.sub = None;
+                Some(self.refresh())
             }
             _ => None,
         }
@@ -235,10 +281,9 @@ impl Client {
                     .ok_or_else(failed)?;
             }
             Event::Status(status) => {
-                v.clear();
-                v.status = Some(status);
-                let read = v.read(None);
-                v.send(read).ok_or_else(failed)?;
+                if let Some(op) = v.access(status) {
+                    v.send(op).ok_or_else(failed)?;
+                }
             }
             event if v.status.is_some() => {
                 if let Some(op) = v.update(event) {
@@ -282,7 +327,6 @@ impl Client {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 impl View {
     fn clear(&mut self) {
         self.status = None;
@@ -293,6 +337,7 @@ impl View {
         self.reply = None;
         self.pending = Pending::Idle;
         self.refused = false;
+        #[cfg(target_arch = "wasm32")]
         if let Some(ctx) = &self.ctx {
             ctx.memory_mut(|m| *m = Default::default());
             ctx.request_repaint();

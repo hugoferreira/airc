@@ -218,7 +218,7 @@ fn browser_retracted_anchor_and_reply_keep_the_session_live() {
     let (mut writer, _) = Browser::open(port);
     let token = Token::parse(&text(&registration, "token")).unwrap();
     let login = Op::Login { id: token.id };
-    writer.authenticate(Some(token), login);
+    let (_, status) = writer.authenticate(Some(token), login);
 
     for i in 0..51 {
         issuer.json(&["message", "send", &group, &format!("line {i}")]);
@@ -277,6 +277,24 @@ fn browser_retracted_anchor_and_reply_keep_the_session_live() {
         panic!("expected live chat")
     };
     assert_eq!(update.messages.last().unwrap().text, "still live");
+
+    let anchor = &update.messages[0].id;
+    writer.send(Op::Follow {
+        cursor: update.cursor,
+        before: None,
+        sub: None,
+    });
+    issuer.json(&["message", "retract", &group, anchor]);
+    assert!(matches!(writer.next(), Event::Page(_)));
+    // The browser can have queued a read while that follow page was
+    // in flight. Its refusal must arrive before the status confirmation.
+    writer.send(Op::Read {
+        before: Some(anchor.clone()),
+        sub: None,
+    });
+    writer.send(Op::Status {});
+    assert!(matches!(writer.next(), Event::Refused));
+    assert!(matches!(writer.next(), Event::Status(current) if current == status));
 }
 
 #[test]
