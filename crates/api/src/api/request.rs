@@ -73,6 +73,12 @@ pub enum Request {
     WebList,
     /// Reports [`Status`].
     Status,
+    /// Read recent daemon activity metadata as the primary identity.
+    /// Result: [`DaemonActivity`].
+    DaemonActivity {
+        /// Return observations after this sequence, starting at zero by default.
+        after: Option<u64>,
+    },
     /// Waits until what clients read changes: entries stored, or local
     /// state such as read cursors. Answers at once when the daemon's change
     /// counter differs from `after`, else when it changes or `wait_ms`

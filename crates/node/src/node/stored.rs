@@ -194,6 +194,7 @@ impl Node {
     /// node held when it was stored must have been added first. Nothing is
     /// sent and nothing is reported as stored again.
     pub fn restore(&mut self, stored: Stored) -> crate::Result<()> {
+        let envelopes = self.stored_envelopes.len();
         let (outbox, kept) = (self.outbox.len(), self.stored.len());
         match stored {
             Stored::Envelope(signed) => self.on_envelope(signed, Arrival::Journal(None)),
@@ -297,6 +298,7 @@ impl Node {
         }
         self.outbox.truncate(outbox);
         self.stored.truncate(kept);
+        self.stored_envelopes.truncate(envelopes);
         Ok(())
     }
 

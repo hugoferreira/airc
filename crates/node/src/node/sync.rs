@@ -519,17 +519,19 @@ impl Node {
         let Some(replica) = self.channels.get_mut(channel) else {
             return;
         };
-        self.stored.extend(
-            ids.iter()
-                .filter_map(|id| replica.entry(id))
-                .filter_map(|entry| {
-                    let signed = entry.signed.clone()?;
-                    Some(match entry.arrived_ms {
-                        Some(arrived_ms) => Stored::TimedEnvelope { signed, arrived_ms },
-                        None => Stored::Envelope(signed),
-                    })
-                }),
-        );
+        for id in ids {
+            let Some(entry) = replica.entry(id) else {
+                continue;
+            };
+            let Some(signed) = entry.signed.clone() else {
+                continue;
+            };
+            self.stored_envelopes.push((channel.clone(), id.clone()));
+            self.stored.push(match entry.arrived_ms {
+                Some(arrived_ms) => Stored::TimedEnvelope { signed, arrived_ms },
+                None => Stored::Envelope(signed),
+            });
+        }
         // Journal replay rebuilds the replica without authorizing transfers.
         let Some(now_ms) = now_ms else { return };
         if self.mailbox

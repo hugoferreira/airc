@@ -42,6 +42,7 @@ macro_rules! mirror {
 mod activity;
 mod channels;
 mod coordination;
+mod inspection;
 mod lifecycle;
 mod mailboxes;
 mod messages;
@@ -67,6 +68,7 @@ pub use coordination::{
     Contract, Lease, LeaseRequest, LeaseToken, Quorum, QuorumCandidate, QuorumKind, QuorumLease,
     QuorumOptions, QuorumProof, ReleaseReason, Threshold,
 };
+pub use inspection::{DaemonActivity, DaemonEvent, DaemonEventKind, PacketInfo};
 pub use lifecycle::{
     ArchiveHead, ArchiveRange, ChannelArchivePreview, ChannelLifecycle, ChannelLifecycleState,
     LifecycleDisposition, LifecyclePurge, LifecycleStatement, LifecycleSubmission,

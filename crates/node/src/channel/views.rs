@@ -423,6 +423,44 @@ impl Channel {
         self.within_hops(reader, hops)
     }
 
+    /// Inspect the kind of a held entry from a reader's own view. Only
+    /// the uncommon indirect hop checks need an owned copy of the body.
+    pub(crate) fn inspect_recorded<T>(
+        &mut self,
+        reader: Reader<'_>,
+        id: &MsgId,
+        registry: &Registry,
+        classify: impl FnOnce(&Body) -> T,
+    ) -> Option<T> {
+        if !self.views.get(reader.identity)?.seen.contains(id)
+            || !self.is_valid(id)
+            || self.is_retracted(id, registry)
+        {
+            return None;
+        }
+        let (_, kind) = self.principal(id)?;
+        let entry = self.entries.get(id)?;
+        if !entry.holds_body() {
+            return None;
+        }
+        let envelope = &entry.envelope;
+        let body = if let Some(sealed) = envelope.body.sealed() {
+            self.sealing_keys(reader.identity, sealed)?;
+            self.opened.get(id)?
+        } else {
+            &envelope.body
+        };
+        if claimed_hops(body, kind) {
+            self.within_hops(&reader, envelope.hops)?;
+            Some(classify(body))
+        } else {
+            let envelope = envelope.clone();
+            let body = body.clone();
+            self.visible_hops(&reader, &envelope, &body, kind, registry)?;
+            Some(classify(&body))
+        }
+    }
+
     /// Validates and reads an explicitly requested entry without inserting it.
     pub fn history(
         &mut self,

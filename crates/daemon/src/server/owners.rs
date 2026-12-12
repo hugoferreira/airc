@@ -44,8 +44,9 @@ impl Shared {
         core.node
             .pin_owner(owner.clone(), &records)
             .map_err(super::node_error)?;
-        let stored = core.take_stored();
+        let (stored, ids) = core.take_stored();
         core.journal.append(&stored)?;
+        self.recorded(&mut core, &stored, ids);
         owner_history::view(&core.node, &owner, &self.me)
             .ok_or_else(|| api::Error::internal("submitted owner not pinned"))
     }

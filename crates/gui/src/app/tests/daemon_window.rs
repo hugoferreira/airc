@@ -51,6 +51,35 @@ fn clicking_offline_status_retries_before_the_next_poll() {
 }
 
 #[test]
+fn daemon_inspector_follows_live_commits_and_links_a_message_to_its_record() {
+    let fixture = Fixture::new(2);
+    let paths = fixture.state("inspector");
+    let daemon = fixture.start(&paths);
+    let channel = daemon.create("Workshop");
+    let mut screen = Screen::new(&paths);
+    screen.until("Connected");
+    screen
+        .chat
+        .open_settings(crate::settings_window::Pane::Daemon);
+    screen.click("Inspect activity");
+    screen.until("Auto size");
+    daemon.send(&channel, "Fresh observation", &[]);
+    // The surrounding chat can also show the message. Only the inspector
+    // puts the author and the text together in this label.
+    screen.until("·  Fresh observation");
+    screen.click("View in journal");
+    screen.until("Journal activity");
+    screen.click("View message");
+    screen.until("View in journal");
+    screen.click("Queue");
+    screen.until("Outbound queue");
+    screen.click("Peer exchange");
+    screen.until("Packet exchange");
+    screen.click("Daemon");
+    screen.until("Inspect activity");
+}
+
+#[test]
 fn activity_asks_for_a_daemon_upgrade_and_recovers_when_supported() {
     use crate::{activity::Filter, daemon::Event};
 

@@ -5,6 +5,66 @@ use crate::common::{Party, command_output, daemon_tempdir, pair, text};
 use serde_json::json;
 
 #[test]
+fn daemon_activity_links_commits_to_loopback_receipts_without_copying_chat() {
+    let mut local = Party::new("trace-empty");
+    local.start();
+    let activity = ["daemon", "activity"];
+    assert_eq!(local.json(&activity)["events"], json!([]));
+    assert_eq!(
+        local.plain(&activity, None),
+        ("No recent activity.\n".into(), String::new(), 0)
+    );
+    let (alice, bob, channel) = pair(("trace-a", "trace-b"));
+    let sent = bob.json(&[
+        "message",
+        "send",
+        &channel,
+        "only the reader should see this",
+    ]);
+    let page = alice.until(&activity, |page| {
+        page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["event"]["message"] == sent["id"])
+    });
+    assert!(!page.to_string().contains("only the reader"));
+    let events = page["events"].as_array().unwrap();
+    let entry = events
+        .iter()
+        .find(|e| e["event"]["message"] == sent["id"])
+        .unwrap();
+    assert_eq!(entry["event"]["kind"], "chat");
+    let received = entry["event"]["received"].as_u64().unwrap();
+    let packet = events.iter().find(|e| e["sequence"] == received).unwrap();
+    assert_eq!(packet["event"]["type"], "received");
+    assert_eq!(packet["event"]["frame"], "envelopes");
+    let after = entry["sequence"].as_u64().unwrap();
+    let tail = alice.json(&["daemon", "activity", "--after", &after.to_string()]);
+    assert_eq!(tail["run"], page["run"]);
+    assert!(
+        tail["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["sequence"].as_u64().unwrap() > after)
+    );
+    let (out, err, code) = alice.plain(&["--plain", "daemon", "activity"], None);
+    assert_eq!((err, code), (String::new(), 0));
+    assert!(out.contains(&format!(
+        "recorded envelope {}",
+        sent["id"].as_str().unwrap()
+    )));
+    assert!(
+        bob.json(&activity)["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["event"]["success"] == true)
+    );
+}
+
+#[test]
 fn the_change_counter_moves_with_entries_and_read_cursors() {
     let (alice, bob, channel) = pair(("changes-a", "changes-b"));
     let counter = |party: &Party, args: &[&str]| {

@@ -331,6 +331,7 @@ pub(super) const WITHOUT_TOOL: &[Operation] = {
         WebWithdraw,
         WebList,
         Changes,
+        DaemonActivity,
         Stop,
         DaemonBackup,
         SigningRelease,

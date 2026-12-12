@@ -26,6 +26,7 @@ use crate::widgets;
 
 mod device;
 mod ignored;
+mod inspection;
 #[cfg(test)]
 mod inspector;
 pub(crate) mod rows;
@@ -250,6 +251,7 @@ pub(crate) struct SettingsWindow {
     error: Option<String>,
     ignore_owner: String,
     ignores_visible: bool,
+    inspection: Option<Box<inspection::Inspector>>,
 }
 
 impl SettingsWindow {
@@ -263,6 +265,7 @@ impl SettingsWindow {
             error: None,
             ignore_owner: String::new(),
             ignores_visible: false,
+            inspection: None,
         };
         window.follow(workspace);
         window.show_pane(pane);
@@ -271,6 +274,7 @@ impl SettingsWindow {
 
     /// Shows `pane`.
     pub(crate) fn show_pane(&mut self, pane: Pane) {
+        self.inspection = None;
         self.pane = pane;
         if let Some(section) = pane.section() {
             self.daemon.show_section(section);
@@ -532,13 +536,20 @@ impl SettingsWindow {
                     .button(ui, Id::unique(CLOSE), "Close", true, false)
                     .clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    widgets::heading(ui, pane.label());
+                    if self.inspection.is_some() {
+                        if ui.link("Daemon").clicked() {
+                            self.inspection = None;
+                        }
+                        widgets::heading(ui, "›  Activity");
+                    } else {
+                        widgets::heading(ui, pane.label());
+                    }
                 });
             },
         );
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ScrollArea::vertical()
-                .id_salt(("settings-body", pane))
+                .id_salt(("settings-body", pane, self.inspection.is_some()))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
@@ -615,6 +626,26 @@ impl SettingsWindow {
             }
             (Pane::Profile | Pane::Status | Pane::Identity | Pane::IgnoredChat, ..) => {}
             (Pane::Daemon | Pane::Peers | Pane::Mailboxes | Pane::Network | Pane::Daemons, ..) => {
+                if self.pane == Pane::Daemon {
+                    if let Some(inspector) = &mut self.inspection {
+                        inspector.show(ui, shown, &self.daemon);
+                        return;
+                    }
+                    if status.is_some() {
+                        rows::group(ui, |ui| {
+                            rows::row(
+                                ui,
+                                "Daemon activity",
+                                "Messages, journal and packet exchange",
+                                |ui| {
+                                    if ui.button("Inspect activity").clicked() {
+                                        self.inspection = Some(Box::default());
+                                    }
+                                },
+                            )
+                        });
+                    }
+                }
                 let action = self.daemon.body(ui, status, &shown.choices);
                 actions.extend(action.map(daemon_action));
             }

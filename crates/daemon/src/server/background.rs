@@ -30,6 +30,7 @@ impl Shared {
     pub(super) fn receive(&self, datagram: &Datagram, peer_key: Option<PublicKey>) {
         let mut core = self.core();
         let started = Instant::now();
+        let first = core.node.pending_records().len();
         let revision = revisions(&core.node);
         if self.owner_only(&core, &datagram.from) {
             core.node.handle_owner_contact(datagram, now());
@@ -42,6 +43,11 @@ impl Shared {
         if revisions(&core.node) != revision {
             self.touch();
         }
+        self.inspection.received(
+            &datagram.from,
+            &datagram.bytes,
+            first..core.node.pending_records().len(),
+        );
         drop(core);
         self.transport.charge(&datagram.from, started.elapsed());
     }

@@ -215,6 +215,8 @@ pub struct Node {
     outbound_permit: DatagramPermit,
     /// What was stored since the last [`Node::take_stored`].
     stored: Vec<Stored>,
+    /// IDs already computed at admission, in pending envelope order.
+    stored_envelopes: Vec<(ChannelId, MsgId)>,
     readable_streams: BTreeSet<ReadableStream>,
     invalidated_streams: BTreeSet<ChannelId>,
     addressed_changes: BTreeSet<PublicKey>,
@@ -291,6 +293,7 @@ impl Node {
             outbox: Vec::new(),
             outbound_permit: DatagramPermit::default(),
             stored: Vec::new(),
+            stored_envelopes: Vec::new(),
             readable_streams: BTreeSet::new(),
             invalidated_streams: BTreeSet::new(),
             addressed_changes: BTreeSet::new(),
@@ -585,7 +588,30 @@ impl Node {
     /// restart gets the same replicas, the same known forks, and the same
     /// read positions.
     pub fn take_stored(&mut self) -> Vec<Stored> {
-        std::mem::take(&mut self.stored)
+        self.take_stored_with_ids().0
+    }
+
+    /// As [`Self::take_stored`], with the channel and message ID of each
+    /// envelope in the batch. Drivers can identify a committed entry
+    /// without decoding or hashing the signed bytes again.
+    pub fn take_stored_with_ids(&mut self) -> (Vec<Stored>, Vec<(ChannelId, MsgId)>) {
+        (
+            std::mem::take(&mut self.stored),
+            std::mem::take(&mut self.stored_envelopes),
+        )
+    }
+
+    /// Classify a newly recorded envelope from the reader's existing view.
+    /// Does not open uncached bodies, including attachment pieces.
+    pub fn inspect_recorded<T>(
+        &mut self,
+        me: &PublicKey,
+        channel: &ChannelId,
+        id: &MsgId,
+        classify: impl FnOnce(&Body) -> T,
+    ) -> Option<T> {
+        let (reader, replica, registry) = self.reading(me, channel).ok()?;
+        replica.inspect_recorded(reader, id, registry, classify)
     }
 
     /// Streams that gained readable entries since the last call. Replay

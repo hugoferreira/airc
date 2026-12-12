@@ -82,6 +82,8 @@ fn bound_helpers_share_the_daemon_and_revocation_closes_only_their_connection() 
         (&mut first, &a, &first_group, &second_group),
         (&mut second, &b, &second_group, &first_group),
     ] {
+        let inspection = relay.call(json!({"op": "daemon_activity"}));
+        assert_eq!(inspection["error"]["code"], "sub_identity");
         let listed = relay.call(json!({"op": "channel_list"}));
         let channels = listed["result"]["channels"].as_array().unwrap();
         assert_eq!(channels.len(), 1);

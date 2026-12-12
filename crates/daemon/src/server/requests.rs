@@ -86,6 +86,7 @@ requests! {
     IdentityAdopt => [Daemon, local] handle_identity;
 
     Status => [Identity] handle_daemon.await;
+    DaemonActivity => [Daemon] handle_daemon.await;
     Stop => [Daemon] handle_daemon.await;
     DaemonBackup => [Daemon] handle_daemon.await;
     SigningRelease => [Daemon, local] handle_daemon.await;
@@ -495,6 +496,9 @@ impl Shared {
                 })
             }
             Request::Status => self.status(),
+            Request::DaemonActivity { after } => {
+                result(self.inspection.page(after.unwrap_or_default()))
+            }
             Request::Stop => Ok(json!({})),
             Request::DaemonBackup { to } => self.backup_to(to.into_absolute_path()?).await,
             Request::SigningRelease { channel } => self.release_signing(channel),

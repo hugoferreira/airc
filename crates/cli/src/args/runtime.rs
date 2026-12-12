@@ -13,6 +13,12 @@ pub(crate) enum DaemonCommand {
     Run(DaemonRunArgs),
     /// Show the identity, the address, and the connections of the daemon.
     Status,
+    /// Inspect recent journal and transport events without message contents.
+    Activity {
+        /// Last event sequence already read from this daemon run.
+        #[arg(long)]
+        after: Option<u64>,
+    },
     /// Print the change counter of the daemon. Wait until it is different
     /// from --after.
     ///

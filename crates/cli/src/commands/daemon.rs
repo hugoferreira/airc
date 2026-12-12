@@ -51,6 +51,55 @@ fn report(command: DaemonCommand, session: &Session) -> Result<Output, Failure> 
                 format!("Change counter: {}", changes.generation),
             ))
         }
+        DaemonCommand::Activity { after } => {
+            let value = session.call(Request::DaemonActivity { after })?;
+            let page: api::DaemonActivity = typed(&value)?;
+            let lines = page
+                .events
+                .iter()
+                .map(|event| {
+                    let what = match &event.event {
+                        api::DaemonEventKind::Recorded {
+                            record, message, ..
+                        } => format!(
+                            "recorded {} {}",
+                            printable(record),
+                            printable(message.as_deref().unwrap_or("-"))
+                        ),
+                        api::DaemonEventKind::Received(packet)
+                        | api::DaemonEventKind::Sending(packet) => {
+                            let direction =
+                                if matches!(event.event, api::DaemonEventKind::Received(_)) {
+                                    "received"
+                                } else {
+                                    "sending"
+                                };
+                            format!(
+                                "{direction} {} {} {} B",
+                                printable(&packet.peer),
+                                printable(&packet.frame),
+                                packet.bytes
+                            )
+                        }
+                        api::DaemonEventKind::Finished { sending, success } => format!(
+                            "finished {sending} {}",
+                            if *success { "sent" } else { "failed" }
+                        ),
+                    };
+                    format!("{} {} {}", event.sequence, event.at_ms, what)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Output::single(
+                value,
+                lines.clone(),
+                if lines.is_empty() {
+                    "No recent activity.".into()
+                } else {
+                    lines
+                },
+            ))
+        }
         DaemonCommand::Status => {
             let value = session.call_any_version(Request::Status)?;
             let status: api::Status = typed(&value)?;

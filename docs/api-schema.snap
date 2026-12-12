@@ -52,6 +52,7 @@ source: crates/cli/tests/cli/output.rs
     "contact_withdraw": "{}",
     "contract_declare": "Written",
     "contract_list": "{contracts: [Contract]}",
+    "daemon_activity": "DaemonActivity",
     "daemon_backup": "Backup",
     "history_export": "HistoryExport",
     "history_export_part": "HistoryArchivePart",
@@ -670,6 +671,28 @@ source: crates/cli/tests/cli/output.rs
         "properties": {
           "op": {
             "const": "status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Read recent daemon activity metadata as the primary identity.\nResult: [`DaemonActivity`].",
+        "properties": {
+          "after": {
+            "description": "Return observations after this sequence, starting at zero by default.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "op": {
+            "const": "daemon_activity",
             "type": "string"
           }
         },
@@ -7542,6 +7565,319 @@ source: crates/cli/tests/cli/output.rs
         "tokens"
       ],
       "title": "Contract",
+      "type": "object"
+    },
+    "DaemonActivity": {
+      "$defs": {
+        "DaemonEvent": {
+          "description": "One observation. Sequence numbers start at one.",
+          "properties": {
+            "at_ms": {
+              "description": "Local observation time in Unix milliseconds.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "event": {
+              "$ref": "#/$defs/DaemonEventKind",
+              "description": "Metadata only."
+            },
+            "sequence": {
+              "description": "The cursor for the next page.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sequence",
+            "at_ms",
+            "event"
+          ],
+          "type": "object"
+        },
+        "DaemonEventKind": {
+          "description": "A journal commit or transport event.",
+          "oneOf": [
+            {
+              "description": "A node record after a successful journal write.",
+              "properties": {
+                "channel": {
+                  "description": "Channel token when applicable.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/MessageKind"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Message category, when visible to the primary identity."
+                },
+                "message": {
+                  "description": "Envelope token when applicable.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "received": {
+                  "description": "Receive sequence whose processing generated this record, if any.",
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "record": {
+                  "description": "Stable record category.",
+                  "type": "string"
+                },
+                "type": {
+                  "const": "recorded",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "record"
+              ],
+              "type": "object"
+            },
+            {
+              "$ref": "#/$defs/PacketInfo",
+              "description": "A received datagram, before the result of validation is known.",
+              "properties": {
+                "type": {
+                  "const": "received",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "$ref": "#/$defs/PacketInfo",
+              "description": "A datagram submitted to the outbound transport.",
+              "properties": {
+                "type": {
+                  "const": "sending",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "End of a transport attempt, without implying remote receipt.",
+              "properties": {
+                "sending": {
+                  "description": "Sequence of the corresponding sending event.",
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "success": {
+                  "description": "Whether the local transport completed successfully with a valid permit.",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "finished",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "sending",
+                "success"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "MessageKind": {
+          "description": "What an entry is. A client reads a kind a newer daemon adds as\n[`MessageKind::Unknown`].",
+          "oneOf": [
+            {
+              "const": "chat",
+              "description": "A chat message.",
+              "type": "string"
+            },
+            {
+              "const": "forward",
+              "description": "A forward of another message.",
+              "type": "string"
+            },
+            {
+              "const": "request",
+              "description": "A task request.",
+              "type": "string"
+            },
+            {
+              "const": "progress",
+              "description": "A progress report on a task.",
+              "type": "string"
+            },
+            {
+              "const": "result",
+              "description": "A result of a task.",
+              "type": "string"
+            },
+            {
+              "const": "cancel",
+              "description": "The cancellation of a task by its requester.",
+              "type": "string"
+            },
+            {
+              "const": "card",
+              "description": "A card.",
+              "type": "string"
+            },
+            {
+              "const": "status",
+              "description": "A status.",
+              "type": "string"
+            },
+            {
+              "const": "membership",
+              "description": "A change of membership or keys.",
+              "type": "string"
+            },
+            {
+              "const": "contract",
+              "description": "A lease contract operation.",
+              "type": "string"
+            },
+            {
+              "const": "quorum",
+              "description": "A quorum operation.",
+              "type": "string"
+            },
+            {
+              "const": "subchannel",
+              "description": "The creation or an edit of a sub-channel.",
+              "type": "string"
+            },
+            {
+              "const": "sub_mention",
+              "description": "A notice of a mention in a sub-channel.",
+              "type": "string"
+            },
+            {
+              "const": "attachment_piece",
+              "description": "A piece of an attachment.",
+              "type": "string"
+            },
+            {
+              "const": "reaction",
+              "description": "An emoji reaction.",
+              "type": "string"
+            },
+            {
+              "const": "sealed",
+              "description": "An entry this identity cannot open.",
+              "type": "string"
+            },
+            {
+              "const": "retracted",
+              "description": "A retracted message: no content, and `retraction` names who\nretracted it.",
+              "type": "string"
+            },
+            {
+              "const": "moderation_notice",
+              "description": "A moderation notice in a direct channel whose retraction holds:\n`notice` says what it reports.",
+              "type": "string"
+            }
+          ]
+        },
+        "PacketInfo": {
+          "description": "Observable metadata of a datagram.",
+          "properties": {
+            "bytes": {
+              "description": "Datagram size in bytes.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "frame": {
+              "description": "Frame tag inferred from the header, or other.",
+              "type": "string"
+            },
+            "peer": {
+              "description": "Remote endpoint in hexadecimal.",
+              "type": "string"
+            },
+            "version": {
+              "description": "Sync version when recognized.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "peer",
+            "frame",
+            "bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A bounded page from one running daemon, in observation order.",
+      "properties": {
+        "dropped_through": {
+          "description": "Last sequence lost to rollover, or zero.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "description": "Observations strictly after the requested cursor.",
+          "items": {
+            "$ref": "#/$defs/DaemonEvent"
+          },
+          "type": "array"
+        },
+        "latest": {
+          "description": "Latest sequence at the snapshot, or zero.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "now_ms": {
+          "description": "Daemon clock at the snapshot.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run": {
+          "description": "Changes on restart. Sequence numbers belong to this run only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "now_ms",
+        "dropped_through",
+        "latest",
+        "events"
+      ],
+      "title": "DaemonActivity",
       "type": "object"
     },
     "HistoryArchivePart": {

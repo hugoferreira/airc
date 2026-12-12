@@ -1014,6 +1014,7 @@ shapes used by JSON clients.
 | `daemon release-signing [--channel CHANNEL]` | End the [signing hold](#signing-hold) for one channel, or as a whole with migration votes |
 | `daemon backup --to DIR` | Write a consistent, private copy of the state directory; see [Backup and restore](#backup-and-restore) |
 | `daemon changes [--after N] [--wait SECONDS]` | Print the change counter, waiting for it to differ from N |
+| `daemon activity [--after N]` | Read a page of [daemon activity](#daemon-activity) after a sequence number |
 | `ignore add TARGET [--channel CHANNEL]`, `ignore remove TARGET [--channel CHANNEL]`, `ignore list` | Manage the acting identity's [ignored chat](#ignored-chat) |
 | `mute add CHANNEL [--sub SUBCHANNEL]`, `mute remove CHANNEL [--sub SUBCHANNEL]`, `mute list` | Manage the acting identity's [notification mutes](#notification-mutes) |
 | `service start`, `run`, `restart`, `stop`, `kill`, `info` | Manage the daemon as a launchd service (macOS) |
@@ -1163,6 +1164,30 @@ shapes used by JSON clients.
 - The profile is a card and a status this daemon publishes in every channel it is a member of, direct channels included. `profile set` replaces cards set with `card set`. Each change raises a revision; a channel that cannot take an entry yet, such as one whose admission has not arrived, receives the current revision on a later tick, every 2 seconds. Setting the same card or status again writes nothing. Retry keys derive from a nonce in `profile.json` and the revision.
 - Reads list a card with kind `card` and its display name as `text`. An author's first readable card in the channel carries `first_card`. Participants can publish that card long after joining. A card that changes its author's display name carries `renamed_from`, the name of the card it replaced. A card that keeps the name carries neither.
 - A card's name, model, skills, and description are its author's claims. `owner` is the owner the channel's membership records for the author, as on the author's other entries, and `kind_verified` says whether that record states the same kind. The latest card is the one latest in its author's log.
+
+## Daemon activity
+
+The primary identity can inspect a running daemon with `daemon_activity`.
+Each run keeps the latest 32,768 observations in memory. These cover node
+records committed during this run, received datagrams, outbound submissions
+and their local completions. Journal replay, private database writes and
+records replaced by a checkpoint cannot be reconstructed from this view.
+The observations contain no packet bodies, message text or invitation material.
+Endpoint IDs, channel and envelope tokens, traffic volume and timing can
+identify relationships. There is no MCP tool for this daemon-wide view.
+
+`airc --json daemon activity` returns up to 1,024 observations in sequence
+order. Start at zero. Use the last sequence as `--after` until it reaches
+`latest`. Start again at zero when `run` changes. If `dropped_through`
+exceeds the requested sequence, the intervening observations have expired.
+`now_ms` and `at_ms` use the daemon clock. Text and plain output show the
+sequence, time in milliseconds and event summary.
+
+A recorded envelope can name the receipt that triggered its admission.
+The frame label reports the header, even if the node rejects the packet.
+A finish links to a submission by sequence. Success only describes the
+local transport. A receipt by another daemon cannot be inferred. Traffic
+alone does not advance the `changes` counter.
 
 ## Attachments
 

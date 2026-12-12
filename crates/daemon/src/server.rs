@@ -34,6 +34,7 @@ mod history;
 mod identity;
 mod ignores;
 mod inbox;
+mod inspection;
 mod introductions;
 mod join;
 mod later;
@@ -244,10 +245,10 @@ struct Core {
 }
 
 impl Core {
-    fn take_stored(&mut self) -> Vec<airc_node::Stored> {
-        let stored = self.node.take_stored();
+    fn take_stored(&mut self) -> (Vec<airc_node::Stored>, Vec<(ChannelId, airc_proto::MsgId)>) {
+        let (stored, ids) = self.node.take_stored_with_ids();
         self.owner_changes.record(&stored);
-        stored
+        (stored, ids)
     }
 
     /// Removes journaled join progress and retries file cleanup after deletion.
@@ -385,6 +386,7 @@ struct Inner {
     inbox_revisions: std::hash::RandomState,
     /// Datagrams on their way out. The daemon starts every send at once.
     outbox: Mutex<Outbox<OutboundDatagram>>,
+    inspection: Arc<inspection::Inspection>,
     stop: Notify,
     /// The requests in progress that do not wait for an entry, which a
     /// restart lets finish, and whether a restart stopped taking new ones.
@@ -679,7 +681,7 @@ impl Shared {
     fn flush(self: &Arc<Self>) -> bool {
         let outbox = {
             let mut core = self.core();
-            let stored = core.take_stored();
+            let (stored, ids) = core.take_stored();
             if core.journal_failed {
                 // Nothing leaves a node that cannot record what it wrote.
                 core.node.take_outbound();
@@ -693,6 +695,7 @@ impl Shared {
                 self.fail_journal(&mut core);
                 return false;
             }
+            self.recorded(&mut core, &stored, ids);
             if self.sweep_web(&mut core).is_err() {
                 return false;
             }
@@ -745,10 +748,13 @@ impl Shared {
             .lock()
             .expect("outbox")
             .send(outbox, |outbound| {
+                let attempt = self
+                    .inspection
+                    .sending(&outbound.datagram.to, &outbound.datagram.bytes);
                 let shared = Arc::clone(self);
                 async move {
                     let datagram = &outbound.datagram;
-                    let _ = shared
+                    let sent = shared
                         .transport
                         .send_with_peer_proof_if(
                             &datagram.to,
@@ -757,6 +763,7 @@ impl Shared {
                             Some(outbound.permit()),
                         )
                         .await;
+                    attempt.finish(sent.is_ok() && outbound.permit().is_valid());
                 }
             });
         true
@@ -922,6 +929,7 @@ pub async fn run_with_browser(
             inbox_watches: Mutex::new(waiting::Watches::default()),
             inbox_revisions: std::hash::RandomState::new(),
             outbox: Mutex::new(Outbox::new(usize::MAX)),
+            inspection: Arc::new(inspection::Inspection::new()),
             stop: Notify::new(),
             requests: watch::Sender::new(Requests::default()),
             restart_needed: restart_needed.clone(),

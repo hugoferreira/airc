@@ -304,7 +304,7 @@ impl Shared {
         if core.journal_failed {
             return Err(journal_unavailable());
         }
-        let stored = core.take_stored();
+        let (stored, ids) = core.take_stored();
         let encoded = observations
             .as_ref()
             .map(|observations| observations.encode(&self.paths))
@@ -320,6 +320,7 @@ impl Shared {
             self.fail_journal(core);
             return Err(journal_unavailable());
         }
+        self.recorded(core, &stored, ids);
         core.compact = state;
         if let Some(observations) = observations {
             core.join_observations = observations;

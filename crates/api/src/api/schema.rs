@@ -68,6 +68,7 @@ macro_rules! operation_results {
 
 operation_results! {
     Status = "status" => Status,
+    DaemonActivity = "daemon_activity" => DaemonActivity,
     Changes = "changes" => Changes,
     Stop = "stop" => "{}",
     DaemonBackup = "daemon_backup" => Backup,

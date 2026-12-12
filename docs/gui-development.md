@@ -201,6 +201,15 @@ is that sheet at half size, reduced to 256 colours.
 AIRC_SETTINGS="$PWD/docs/images/settings.png" cargo test -p airc-gui --lib settings_inspector -- --ignored --nocapture
 ```
 
+Set `AIRC_SETTINGS_ACTIVITY` to `messages`, `journal`, `queue` or
+`exchange` to render the corresponding [activity view](gui-connections.md#inspect-activity)
+on its own. Use `busy` to check the compact grid with 10,000 messages.
+Choose a separate output file for these single-window captures.
+
+```sh
+AIRC_SETTINGS_ACTIVITY=busy AIRC_SETTINGS=/tmp/airc-busy.png cargo test -p airc-gui --lib settings_inspector -- --ignored --nocapture
+```
+
 ## Accent colour
 
 [Appearance](gui.md#accent-colour) sets `preferences.accent` in `gui.yaml`.

@@ -90,16 +90,22 @@ fn settings_inspector() {
     ];
     let mailboxes = sample_mailboxes();
     logicraft_ui::set_accent(crate::accent::controls(crate::theme::palette()));
-    let panes: Vec<Pane> = Pane::GROUPS
-        .iter()
-        .flat_map(|(_, panes)| panes.iter().copied())
-        .collect();
+    let activity = std::env::var("AIRC_SETTINGS_ACTIVITY").ok();
+    let panes: Vec<Pane> = if activity.is_some() {
+        vec![Pane::Daemon]
+    } else {
+        Pane::GROUPS
+            .iter()
+            .flat_map(|(_, panes)| panes.iter().copied())
+            .collect()
+    };
+    let columns = if activity.is_some() { 1 } else { COLUMNS };
     let scale = crate::icons::inspector::PIXELS_PER_POINT;
     let (width, height) = ((FRAME.x * scale) as u32, (FRAME.y * scale) as u32);
-    let lines = (panes.len() as u32).div_ceil(COLUMNS);
+    let lines = (panes.len() as u32).div_ceil(columns);
     // A cell no pane fills shows the backdrop, as the panes do.
     let mut sheet = image::RgbaImage::from_pixel(
-        width * COLUMNS,
+        width * columns,
         height * lines,
         image::Rgba(BACKGROUND.to_array()),
     );
@@ -115,7 +121,12 @@ fn settings_inspector() {
             let window = window.get_or_insert_with(|| {
                 let mut daemon = crate::service::DaemonPane::new(&ctx, &paths, &paths.dir, None);
                 daemon.show_sample(mailboxes.clone());
-                SettingsWindow::new(pane, Some(&workspace), daemon)
+                let mut settings = SettingsWindow::new(pane, Some(&workspace), daemon);
+                if let Some(view) = &activity {
+                    settings.inspection =
+                        Some(Box::new(super::inspection::Inspector::sample(view)));
+                }
+                settings
             });
             let shown = Shown {
                 workspace: Some(&workspace),
@@ -148,8 +159,8 @@ fn settings_inspector() {
         image::imageops::replace(
             &mut sheet,
             &frame,
-            i64::from(index % COLUMNS * width),
-            i64::from(index / COLUMNS * height),
+            i64::from(index % columns * width),
+            i64::from(index / columns * height),
         );
     }
     crate::visual_study::reference(

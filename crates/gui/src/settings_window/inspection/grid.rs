@@ -1,0 +1,689 @@
+//! The grid never allocates one widget per event in the capture.
+use super::{DaemonPane, Event, Inspector, MessageKind, Position, Size, View};
+use crate::theme::{self, TEXT, caption, literal, short};
+use egui::{
+    Align, Color32, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2,
+    vec2,
+};
+
+const COLORS: [Color32; 4] = [
+    Color32::from_rgb(101, 151, 255),
+    Color32::from_rgb(32, 206, 132),
+    Color32::from_rgb(255, 181, 55),
+    Color32::from_rgb(206, 128, 247),
+];
+
+impl View {
+    fn legend(self) -> [&'static str; 4] {
+        match self {
+            Self::Messages => ["Chat", "Task", "Reaction", "Other"],
+            Self::Journal => ["Received", "Envelope", "Policy", "Other"],
+            Self::Queue | Self::Exchange => ["Envelopes", "Sync", "Fetch", "Other"],
+        }
+    }
+    fn category(self, event: &Event) -> usize {
+        use MessageKind as K;
+        match event {
+            Event::Recorded { kind, .. } if self == Self::Messages => match kind {
+                Some(K::Chat | K::Forward) => 0,
+                Some(K::Request | K::Progress | K::Result | K::Cancel) => 1,
+                Some(K::Reaction) => 2,
+                _ => 3,
+            },
+            Event::Recorded {
+                record, received, ..
+            } => match record.as_str() {
+                "envelope" => usize::from(received.is_none()),
+                "retention" | "subscription" | "renewal" => 2,
+                _ => 3,
+            },
+            Event::Received(p) | Event::Sending(p) => match p.frame.as_str() {
+                "envelopes" => 0,
+                "sync" => 1,
+                "fetch" => 2,
+                _ => 3,
+            },
+            Event::Finished { .. } => 3,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Grid {
+    cols: usize,
+    rows: usize,
+    gap: f32,
+}
+
+impl Grid {
+    pub(super) fn new(width: f32, size: Size, count: usize) -> Self {
+        let large = ((width / 25.) as usize).clamp(1, 14);
+        let compact = size == Size::Compact || (size == Size::Auto && count > large * 6);
+        if compact {
+            Self {
+                cols: ((width / 18.) as usize).clamp(1, 20),
+                rows: 9,
+                gap: 2.5,
+            }
+        } else {
+            Self {
+                cols: large,
+                rows: 6,
+                gap: 4.,
+            }
+        }
+    }
+    pub(super) fn capacity(self) -> usize {
+        self.cols * self.rows
+    }
+}
+
+impl Position {
+    fn hold(&mut self, seq: u64, first: u64, count: usize) {
+        self.selected = Some(seq);
+        self.first = Some(first);
+        self.held_size.get_or_insert(count);
+    }
+
+    /// Resolve anchors again after a resize or eviction. The exchange is
+    /// ordered by send completion, not by send sequence.
+    pub(super) fn start(&self, seqs: &[u64], capacity: usize, queue: bool) -> usize {
+        let max = seqs.len().saturating_sub(capacity);
+        let Some(first) = self.first else {
+            return if queue { 0 } else { max };
+        };
+        let i = seqs
+            .iter()
+            .position(|&s| s == first)
+            .unwrap_or_default()
+            .min(max);
+        if let Some(id) = self.selected
+            && !seqs[i..].iter().take(capacity).any(|s| *s == id)
+            && let Some(at) = seqs.iter().position(|&s| s == id)
+        {
+            return at.saturating_sub(capacity / 2).min(max);
+        }
+        i
+    }
+}
+
+fn peer_description(daemon: &DaemonPane, peer: &str) -> String {
+    let id = literal(peer, false);
+    match daemon.peer_label(peer) {
+        Some(name) => format!("{name} · {id}"),
+        None => id,
+    }
+}
+
+type Measure = (usize, &'static str, String);
+
+struct Page {
+    start: usize,
+    stop: usize,
+    count: usize,
+    prior: u64,
+    next: u64,
+}
+
+impl Inspector {
+    fn blocks(&self, ui: &mut Ui, seqs: &[u64], grid: Grid) -> Option<u64> {
+        let Grid { cols, rows, gap } = grid;
+        let stride = ((ui.available_width() + gap) / cols as f32).min(29.);
+        let side = (stride - gap).max(1.);
+        let (rect, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), (rows as f32 * stride - gap).max(1.)),
+            Sense::hover(),
+        );
+        let mut clicked = None;
+        for i in 0..grid.capacity() {
+            let origin = rect.min + vec2((i % cols) as f32, (i / cols) as f32) * stride;
+            let cell = Rect::from_min_size(origin, vec2(side, side));
+            let radius = (side * 0.17).clamp(1., 4.);
+            let Some(&seq) = seqs.get(i) else {
+                ui.painter()
+                    .rect_filled(cell, radius, Color32::from_rgb(25, 30, 44));
+                continue;
+            };
+            let Some(event) = self.data.get(seq) else {
+                continue;
+            };
+            let response = ui.interact(
+                cell.expand(gap / 2.),
+                ui.make_persistent_id(("block", seq)),
+                Sense::click(),
+            );
+            let category = self.view.category(&event.event);
+            let color = COLORS[category];
+            ui.painter().rect_filled(
+                cell,
+                radius,
+                if response.hovered() {
+                    color.gamma_multiply(1.15)
+                } else {
+                    color
+                },
+            );
+            if self.position.selected == Some(seq) || response.has_focus() {
+                ui.painter().rect_stroke(
+                    cell,
+                    radius,
+                    Stroke::new(2., Color32::BLACK),
+                    StrokeKind::Inside,
+                );
+                ui.painter().rect_stroke(
+                    cell.expand(1.),
+                    radius,
+                    Stroke::new(1.5, Color32::WHITE),
+                    StrokeKind::Middle,
+                );
+            }
+            if response.clicked() {
+                clicked = Some(seq);
+            }
+            response.on_hover_ui(|ui| {
+                ui.label(format!(
+                    "{} · {} · #{}",
+                    self.view.legend()[category],
+                    theme::time(event.at_ms, "%H:%M:%S%.3f"),
+                    seq
+                ));
+            });
+        }
+        clicked
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui, daemon: &DaemonPane) {
+        ui.horizontal_wrapped(|ui| {
+            let title = match self.view {
+                View::Messages => "Messages",
+                View::Journal => "Journal activity",
+                View::Queue => "Outbound queue",
+                View::Exchange => "Packet exchange",
+            };
+            ui.label(
+                RichText::new(title)
+                    .monospace()
+                    .strong()
+                    .size(16.)
+                    .color(TEXT),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.lane.is_some() {
+                    if ui.button("All lanes").clicked() {
+                        self.reset();
+                    }
+                    ui.label(caption(literal(short(&self.peer), false)));
+                } else if self.view == View::Exchange {
+                    let previous = self.peer.clone();
+                    egui::ComboBox::from_id_salt("activity-peer")
+                        .selected_text(if self.peer.is_empty() {
+                            "No peer".to_owned()
+                        } else {
+                            literal(short(&self.peer), false)
+                        })
+                        .show_ui(ui, |ui| {
+                            for peer in self.index.peers.keys() {
+                                ui.selectable_value(
+                                    &mut self.peer,
+                                    peer.clone(),
+                                    literal(short(peer), false),
+                                )
+                                .on_hover_text(peer_description(daemon, peer));
+                            }
+                        });
+                    if self.peer != previous {
+                        self.reset();
+                        self.volumes = self.data.volumes(self.view, &self.peer);
+                    }
+                } else if self.view == View::Queue {
+                    ui.label(caption("Oldest first"));
+                } else {
+                    let label = match self.size {
+                        Size::Auto => "Auto size",
+                        Size::Large => "Large",
+                        Size::Compact => "Compact",
+                    };
+                    egui::ComboBox::from_id_salt("grid-size")
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.size, Size::Auto, "Auto size");
+                            ui.selectable_value(&mut self.size, Size::Large, "Large");
+                            ui.selectable_value(&mut self.size, Size::Compact, "Compact");
+                        });
+                }
+            });
+        });
+    }
+
+    fn rate(&self) -> String {
+        if self.paused.is_some() {
+            "Paused".to_owned()
+        } else if self.lane.is_some() {
+            "Live".to_owned()
+        } else {
+            format!("{} / sec", self.volumes[30])
+        }
+    }
+
+    fn single_page(&mut self, ui: &mut Ui, grid_width: f32) -> (Measure, Page) {
+        let peer = self.index.peers.get(&self.peer);
+        let (list, label) = match self.view {
+            View::Messages => (self.index.messages.as_slice(), "Messages"),
+            View::Journal => (self.index.journal.as_slice(), "Records"),
+            View::Queue => (peer.map_or(&[][..], |p| p.pending.as_slice()), "Pending"),
+            View::Exchange if self.lane == Some(true) => {
+                (peer.map_or(&[][..], |p| p.incoming.as_slice()), "Received")
+            }
+            View::Exchange => (peer.map_or(&[][..], |p| p.outgoing.as_slice()), "Completed"),
+        };
+        let count = list.len();
+        let grid = Grid::new(
+            grid_width,
+            self.size,
+            self.position.held_size.unwrap_or(count),
+        );
+        let capacity = grid.capacity();
+        let queue = self.view == View::Queue;
+        let start = self.position.start(list, capacity, queue);
+        let stop = (start + capacity).min(count);
+        let visible = &list[start..stop];
+        if self.position.first.is_none()
+            || !self.position.selected.is_some_and(|s| visible.contains(&s))
+        {
+            self.position.selected = if queue {
+                visible.first()
+            } else {
+                visible.last()
+            }
+            .copied();
+        }
+        let prior = list[start.saturating_sub(capacity)..]
+            .first()
+            .copied()
+            .unwrap_or_default();
+        let next = list.get(stop).copied().unwrap_or_default();
+        if let Some(seq) = self.blocks(ui, visible, grid) {
+            self.position.hold(seq, visible[0], count);
+            if self.lane.is_some() {
+                self.freeze();
+            }
+        }
+
+        (
+            (count, label, self.rate()),
+            Page {
+                start,
+                stop,
+                count,
+                prior,
+                next,
+            },
+        )
+    }
+
+    fn queue_rows(&mut self, ui: &mut Ui, grid_width: f32, daemon: &DaemonPane) -> Measure {
+        let active: Vec<_> = self
+            .index
+            .peers
+            .iter()
+            .filter(|(_, p)| !p.pending.is_empty())
+            .collect();
+        let total = active.iter().map(|(_, p)| p.pending.len()).sum();
+        let oldest = active
+            .iter()
+            .filter_map(|(_, p)| self.data.get(p.pending[0]))
+            .map(|e| e.at_ms)
+            .min();
+        let measure = (
+            total,
+            "Pending",
+            oldest.map_or_else(
+                || "Queue empty".into(),
+                |t| format!("{:.1} s oldest", self.at().saturating_sub(t) as f32 / 1000.),
+            ),
+        );
+        self.queue_page = self.queue_page.min(active.len().saturating_sub(1) / 4);
+        let rows = active.iter().skip(self.queue_page * 4).take(4);
+        let cols = ((grid_width - 118.) / 19.) as usize;
+        let grid = Grid {
+            cols: cols.clamp(1, 12),
+            rows: 1,
+            gap: 3.,
+        };
+        let peer_count = active.len();
+        let mut open = None;
+        let mut chosen = None;
+        let mut selected = None;
+        for (peer, p) in rows {
+            let ids = &p.pending[..p.pending.len().min(grid.cols)];
+            if selected.is_none() {
+                selected = Some(ids[0]);
+            }
+            let mut clicked = None;
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [58., 23.],
+                    egui::Label::new(caption(literal(short(peer), false))).truncate(),
+                )
+                .on_hover_text(peer_description(daemon, peer));
+                ui.allocate_ui(vec2((grid_width - 120.).max(1.), 23.), |ui| {
+                    clicked = self.blocks(ui, ids, grid);
+                });
+                if p.pending.len() > ids.len() {
+                    if ui
+                        .link(format!("+{}", p.pending.len() - ids.len()))
+                        .clicked()
+                    {
+                        open = Some(((*peer).clone(), false));
+                    }
+                } else {
+                    ui.label(caption(ids.len().to_string()));
+                }
+            });
+            if let Some(seq) = clicked {
+                chosen = Some(seq);
+            }
+        }
+        if let Some(seq) = chosen {
+            self.position.selected = Some(seq);
+            self.freeze();
+        } else if !active
+            .iter()
+            .skip(self.queue_page * 4)
+            .take(4)
+            .any(|(_, p)| {
+                p.pending
+                    .iter()
+                    .take(grid.cols)
+                    .any(|n| Some(*n) == self.position.selected)
+            })
+        {
+            self.position.selected = selected;
+        }
+        if peer_count > 4 {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.queue_page > 0, egui::Button::new("‹"))
+                    .clicked()
+                {
+                    self.queue_page -= 1;
+                }
+                ui.label(caption(format!(
+                    "Peers {} / {}",
+                    self.queue_page + 1,
+                    peer_count.div_ceil(4)
+                )));
+                if ui
+                    .add_enabled(
+                        (self.queue_page + 1) * 4 < peer_count,
+                        egui::Button::new("›"),
+                    )
+                    .clicked()
+                {
+                    self.queue_page += 1;
+                }
+            });
+        }
+        if total == 0 {
+            ui.label(caption("No pending sends"));
+        }
+
+        self.expand(open);
+        measure
+    }
+
+    fn exchange_rows(&mut self, ui: &mut Ui, grid_width: f32) -> Measure {
+        let grid = Grid {
+            cols: ((grid_width / 22.) as usize).clamp(1, 14),
+            rows: 2,
+            gap: 3.,
+        };
+        let mut open = None;
+        let mut count = 0;
+        let mut latest = None;
+        let mut found = false;
+        for incoming in [false, true] {
+            let list = self.index.peers.get(&self.peer).map_or(&[][..], |p| {
+                if incoming {
+                    p.incoming.as_slice()
+                } else {
+                    p.outgoing.as_slice()
+                }
+            });
+            let visible = &list[list.len().saturating_sub(grid.capacity())..];
+            count += list.len();
+            let label = if incoming {
+                "Peer → here"
+            } else {
+                "Here → peer"
+            };
+            ui.horizontal(|ui| {
+                ui.label(caption(label));
+                let summary = format!(
+                    "{} {}",
+                    list.len(),
+                    if incoming { "received" } else { "completed" }
+                );
+                if list.len() > visible.len() {
+                    if ui.link(format!("{summary} ›")).clicked() {
+                        open = Some((self.peer.clone(), incoming));
+                    }
+                } else {
+                    ui.label(caption(summary));
+                }
+            });
+            let clicked = self.blocks(ui, visible, grid);
+            found |= self.position.selected.is_some_and(|s| visible.contains(&s));
+            latest = latest.max(visible.last().copied());
+            if let Some(seq) = clicked {
+                self.position.selected = Some(seq);
+                self.freeze();
+                found = true;
+            }
+        }
+        if !found {
+            self.position.selected = latest;
+        }
+
+        self.expand(open);
+        (count, "Packets", self.rate())
+    }
+
+    fn expand(&mut self, open: Option<(String, bool)>) {
+        if let Some((peer, lane)) = open {
+            self.reset();
+            self.peer = peer;
+            self.lane = Some(lane);
+        }
+    }
+
+    pub(super) fn board(&mut self, ui: &mut Ui, daemon: &DaemonPane) -> Option<u64> {
+        Frame::new()
+            .corner_radius(10)
+            .fill(Color32::from_rgb(13, 15, 23))
+            .stroke(Stroke::new(1., theme::BORDER))
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.toolbar(ui, daemon);
+                let width = ui.available_width();
+                let wide = width >= 400.;
+                let grid_width = if wide { width - 130. } else { width };
+                let expanded =
+                    self.lane.is_some() || matches!(self.view, View::Messages | View::Journal);
+                let mut page = None;
+                let mut measure = (0, "", String::new());
+
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        vec2(grid_width, 172.),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            if expanded {
+                                let (summary, current) = self.single_page(ui, grid_width);
+                                measure = summary;
+                                page = Some(current);
+                            } else if self.view == View::Queue {
+                                measure = self.queue_rows(ui, grid_width, daemon);
+                            } else {
+                                measure = self.exchange_rows(ui, grid_width);
+                            }
+                        },
+                    );
+                    if wide {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(27.);
+                            ui.label(caption(measure.1));
+                            ui.label(
+                                RichText::new(measure.0.to_string())
+                                    .monospace()
+                                    .strong()
+                                    .size(if measure.0 > 999 { 32. } else { 46. })
+                                    .color(TEXT),
+                            );
+                            ui.label(caption(&measure.2));
+                        });
+                    }
+                });
+                if !wide {
+                    ui.label(caption(format!(
+                        "{} {} · {}",
+                        measure.0, measure.1, measure.2
+                    )));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (color, name) in COLORS.into_iter().zip(self.view.legend()) {
+                        let (box_, _) = ui.allocate_exact_size(vec2(10., 10.), Sense::hover());
+                        ui.painter().rect_filled(box_, 2., color);
+                        ui.label(caption(name));
+                        ui.add_space(3.);
+                    }
+                });
+                ui.separator();
+                if let Some(Page {
+                    start,
+                    stop,
+                    count,
+                    prior,
+                    next,
+                }) = page
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(start > 0, egui::Button::new("‹"))
+                            .on_hover_text("Previous page")
+                            .clicked()
+                        {
+                            self.position.hold(prior, prior, count);
+                            if self.lane.is_some() {
+                                self.freeze();
+                            }
+                        }
+                        if ui
+                            .add_enabled(stop < count, egui::Button::new("›"))
+                            .on_hover_text("Next page")
+                            .clicked()
+                        {
+                            self.position.hold(next, next, count);
+                            if self.lane.is_some() {
+                                self.freeze();
+                            }
+                        }
+                        ui.label(caption(format!(
+                            "{}–{stop} of {count}",
+                            (start + 1).min(count)
+                        )));
+                        let label = if self.view == View::Queue {
+                            "Oldest".into()
+                        } else if stop < count {
+                            format!("{} newer ↓", count - stop)
+                        } else {
+                            "Latest".into()
+                        };
+                        if self.position.first.is_some() {
+                            if ui.link(label).clicked() {
+                                self.position = Position::default();
+                            }
+                        } else {
+                            ui.label(caption(label));
+                        }
+                    });
+                } else {
+                    ui.label(caption(if self.view == View::Queue {
+                        "Pending includes connection and transport writes."
+                    } else {
+                        "A completed send does not confirm receipt."
+                    }));
+                }
+                self.position.selected
+            })
+            .inner
+    }
+
+    pub(super) fn timeline(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let live = self.paused.is_none();
+            if ui
+                .button(if live || self.replay.is_some() {
+                    "Pause"
+                } else {
+                    "Play"
+                })
+                .clicked()
+            {
+                if live {
+                    self.freeze();
+                } else if self.replay.is_some() {
+                    self.replay = None;
+                } else {
+                    self.replay = Some(std::time::Instant::now());
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.label(caption(theme::time(self.at(), "%H:%M:%S")));
+            let (rect, response) = ui.allocate_exact_size(
+                vec2((ui.available_width() - 56.).max(70.), 26.),
+                Sense::click_and_drag(),
+            );
+            let stride = rect.width() / 31.;
+            let max = *self.volumes.iter().max().unwrap_or(&0);
+            let offset = (self.data.now.saturating_sub(self.at()) / 1000).min(30) as usize;
+            for (i, &n) in self.volumes.iter().enumerate() {
+                let height = 2. + 22. * (n as f32 / max.max(1) as f32).sqrt();
+                let x = rect.left() + stride * i as f32;
+                let bar = Rect::from_min_max(
+                    pos2(x, rect.bottom() - height),
+                    pos2(x + (stride - 2.).max(1.), rect.bottom()),
+                );
+                ui.painter().rect_filled(
+                    bar,
+                    1.,
+                    if i + offset <= 30 {
+                        theme::accent()
+                    } else {
+                        theme::BORDER
+                    },
+                );
+            }
+            ui.painter().vline(
+                rect.left() + stride * (30 - offset) as f32 + stride / 2.,
+                rect.y_range(),
+                Stroke::new(2., TEXT),
+            );
+            if (response.clicked() || response.dragged())
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                let seconds = 30 - (((pos.x - rect.left()) / stride) as u64).min(30);
+                self.seek(Some(self.data.now.saturating_sub(seconds * 1000)));
+            }
+            response.on_hover_text(if self.view == View::Queue {
+                "Outbound submissions each second · last 30 s"
+            } else {
+                "Events each second · last 30 s"
+            });
+            if ui.add_enabled(!live, egui::Button::new("Live")).clicked() {
+                self.seek(None);
+            }
+        });
+    }
+}
