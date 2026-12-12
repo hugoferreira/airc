@@ -178,6 +178,8 @@ glyphs! {
         Disclosure(bool) in [(false, "Disclosure(closed)"), (true, "Disclosure(open)")],
         /// Open the attachment picker.
         Attach,
+        /// Start a task request from a channel draft.
+        NewTask,
         Send,
         /// An image, on the control that attaches one.
         Picture,

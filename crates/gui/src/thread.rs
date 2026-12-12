@@ -104,6 +104,22 @@ impl Thread {
         Some((self.root.as_deref()?, self.watched?))
     }
 
+    /// A missing position can be an unread reply in a different thread.
+    /// Only advance over consecutive replies on the displayed latest page.
+    pub fn read_through(&self, mut position: u64) -> u64 {
+        if self.timeline.watched
+            && let Some(page) = &self.timeline.page
+        {
+            for reply in page.items.iter().skip(1) {
+                if reply.position > position.saturating_add(1) {
+                    break;
+                }
+                position = position.max(reply.position);
+            }
+        }
+        position
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
@@ -181,6 +197,7 @@ impl Thread {
                         people,
                         can_write && !pending,
                         can_write,
+                        false,
                         "Reply in thread",
                         "This thread is read only.",
                         focus,
@@ -224,12 +241,14 @@ impl Thread {
                 return page_action;
             }
             ui.add_space(4.0);
-            self.timeline
+            let action = self
+                .timeline
                 .show(
                     ui,
                     names,
                     message::Permissions {
                         write: can_write && !pending,
+                        request_task: can_write && !pending && watched.is_some(),
                         watch: watched.is_some(),
                         unread: true,
                         revising: self.revise,
@@ -244,7 +263,13 @@ impl Thread {
                         channel: &self.key.stream.channel,
                     }),
                 )
-                .map(Action::Message)
+                .map(Action::Message);
+            self.timeline.watched = self.error.is_none()
+                && !self.newer
+                && self.key.before.is_none()
+                && self.key.after.is_none()
+                && self.timeline.at_end;
+            action
         } else if self.error.is_none() {
             ui.spinner();
             None

@@ -43,6 +43,104 @@ fn invitation_copy_feedback_belongs_to_the_invitation_copied() {
 }
 
 #[test]
+fn new_task_in_the_composer_posts_only_after_confirmation() {
+    let fixture = Fixture::new(1);
+    let paths = fixture.state("composer-task");
+    let daemon = fixture.start(&paths);
+    let channel = daemon.create("Planning");
+    let list = Request::TaskList {
+        channel,
+        state: None,
+    };
+    let mut screen = Screen::new(&paths);
+    let button = Id::unique("send-message").with("new-task");
+    screen.until("Message #Planning");
+    screen.click_control(button);
+    screen.until("Task request");
+    screen.input("A new request");
+    screen.until("A new request");
+    screen.click("Cancel");
+
+    screen.click("Message #Planning");
+    screen.input("Review the release");
+    screen.click_control(button);
+    screen.until("Create task");
+    screen.key(Key::Escape, Modifiers::NONE);
+    screen.until("Review the release");
+    assert!(
+        daemon.call(&list).unwrap()["tasks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    screen.click_control(button);
+    screen.until("Create task");
+    screen.key(Key::End, Modifiers::NONE);
+    screen.input(" notes");
+    screen.click("Create task");
+    screen.until("Message #Planning");
+    let tasks = daemon.call(&list).unwrap();
+    let rows = tasks["tasks"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["request"]["text"], "Review the release notes");
+    assert!(!screen.chat.app.details_open);
+}
+
+#[test]
+fn promoting_a_chat_preserves_the_message_and_unrelated_draft() {
+    let fixture = Fixture::new(2);
+    let paths = fixture.state("promote-chat");
+    let peer = fixture.state("promote-recipient");
+    let guest = fixture.start(&peer);
+    let key = Keys::public(&peer).unwrap().identity.to_string();
+    let daemon = fixture.start(&paths);
+    let channel = daemon.create("Planning");
+    daemon.share(&guest, &channel);
+    let text = "Review **release notes**";
+    let id = daemon.send(&channel, text, &[&key]);
+    let mut screen = Screen::new(&paths);
+    screen.click("Message #Planning");
+    screen.input("Unfinished draft");
+    let promote = |screen: &mut Screen| {
+        screen.click_widget("message menu", |ctx| {
+            ctx.data(|data| data.get_temp::<Id>(Id::unique(("message-menu-probe", &id))))
+        });
+        screen.click("Promote to task…");
+        screen.until("Create a task in #Planning");
+        screen.until("Address participants (1 selected)");
+        screen.until(text);
+    };
+    promote(&mut screen);
+    screen.click("Cancel");
+    screen.until("Unfinished draft");
+    promote(&mut screen);
+    screen.key(Key::End, Modifiers::NONE);
+    screen.input(" by Friday");
+    screen.click("Create task");
+    screen.wait_for("task created", |screen| {
+        screen.chat.app.modal.is_none().then_some(())
+    });
+    screen.until("Unfinished draft");
+    let tasks = daemon
+        .call(&Request::TaskList {
+            channel,
+            state: None,
+        })
+        .unwrap();
+    let rows = tasks["tasks"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["request"]["mentions"][0], key);
+    assert_eq!(
+        rows[0]["request"]["text"],
+        "Review **release notes** by Friday"
+    );
+    let original = screen.chat.app.item(&id).unwrap();
+    assert_eq!(original.kind, api::MessageKind::Chat);
+    assert_eq!(original.text, text);
+}
+
+#[test]
 fn attachment_availability_uses_the_composer_that_submitted_the_command() {
     let fixture = Fixture::new(1);
     let paths = fixture.state("attachment-command");
@@ -53,6 +151,12 @@ fn attachment_availability_uses_the_composer_that_submitted_the_command() {
     screen.until("A thread root");
     screen.chat.open_thread(root.clone(), false, None);
     screen.until("Reply in thread");
+    assert!(
+        screen
+            .ctx
+            .read_response(Id::unique("send-thread-reply").with("new-task"))
+            .is_none()
+    );
     let main = Destination {
         stream: Stream::main(channel),
         reply_to: None,
@@ -62,6 +166,12 @@ fn attachment_availability_uses_the_composer_that_submitted_the_command() {
         reply_to: Some(root),
     };
     screen.chat.app.drafts.get_mut(&main).unwrap().loading_image = true;
+    screen.wait_for("attachment disables task creation", |screen| {
+        let button = screen
+            .ctx
+            .read_response(Id::unique("send-message").with("new-task"))?;
+        (!button.enabled()).then_some(())
+    });
     assert!(!screen.chat.command_enabled(Command::Attach));
     assert!(screen.chat.attachment_enabled(&thread));
 }
@@ -363,6 +473,75 @@ fn desktop_commands_date_and_patch_actions_open_their_workspace_views() {
         matches!(screen.chat.app.anchor, Anchor::Around(_)).then_some(())
     });
     assert_eq!(screen.chat.app.stream.as_ref().unwrap().channel, channel);
+}
+
+#[test]
+fn command_suggestions_expand_again_after_filtering() {
+    let fixture = Fixture::new(1);
+    let owner = fixture.state("slash-menu");
+    let api = fixture.start(&owner);
+    api.create("Choices");
+    let mut screen = Screen::new(&owner);
+    screen.click("Message #Choices");
+    screen.input("/rea");
+    screen.until("Mark this conversation as read");
+    screen.paint(Vec::new());
+    for _ in 0..3 {
+        screen.key(Key::Backspace, Modifiers::NONE);
+    }
+    screen.paint(Vec::new());
+    screen.paint(Vec::new());
+    let visible = |screen: &Screen| {
+        screen
+            .labels
+            .iter()
+            .filter(|(name, _)| {
+                crate::slash::COMMANDS
+                    .iter()
+                    .any(|cmd| name.strip_prefix('/') == Some(cmd.name))
+            })
+            .count()
+    };
+    assert_eq!(visible(&screen), 10);
+    screen.key(Key::ArrowUp, Modifiers::NONE);
+    screen.until("/token");
+    screen.input("rea");
+    screen.until("Mark this conversation as read");
+    assert_eq!(visible(&screen), 1);
+    screen.size = egui::vec2(380.0, 360.0);
+    for _ in 0..3 {
+        screen.key(Key::Backspace, Modifiers::NONE);
+    }
+    screen.paint(Vec::new());
+    screen.paint(Vec::new());
+    // The toolbar wraps to several lines here. Keep the list above it.
+    let composer = screen
+        .ctx
+        .data(|data| {
+            data.get_temp::<(u64, egui::Rect)>(Id::unique("send-message").with("drop-area"))
+        })
+        .unwrap()
+        .1;
+    let menu = screen
+        .ctx
+        .memory(|memory| memory.area_rect(Id::unique("send-message").with("mention-list")))
+        .unwrap();
+    assert!(menu.bottom() <= composer.top());
+    assert!(screen.ctx.content_rect().contains_rect(menu));
+    assert!((1..10).contains(&visible(&screen)));
+    screen.size = egui::vec2(1180.0, 780.0);
+    screen.paint(Vec::new());
+    screen.paint(Vec::new());
+    assert_eq!(visible(&screen), 10);
+    screen.key(Key::Tab, Modifiers::NONE);
+    assert!(
+        screen
+            .chat
+            .app
+            .drafts
+            .values()
+            .any(|draft| draft.text == "/attach")
+    );
 }
 
 #[test]

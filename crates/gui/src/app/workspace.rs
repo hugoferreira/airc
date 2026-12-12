@@ -488,6 +488,19 @@ impl App {
         people
     }
 
+    /// Task recipients can be selected by key even before they publish a name.
+    pub(super) fn task_people(&self) -> Vec<(String, String)> {
+        let mut people = self.people();
+        if let Some(group) = &self.group {
+            for member in &group.members {
+                if !member.me && !self.names.contains_key(&member.identity) {
+                    people.push((member.identity.clone(), String::new()));
+                }
+            }
+        }
+        people
+    }
+
     /// The names a direct channel shows its members by: those read from
     /// group channels, and this identity's own.
     pub(super) fn direct_names(&self) -> HashMap<String, String> {

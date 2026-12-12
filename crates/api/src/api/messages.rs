@@ -644,9 +644,9 @@ pub struct Message {
     /// What an entry of kind `moderation_notice` reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<ModerationNotice>,
-    /// Whether a `card` is its author's first in the channel: the first
-    /// sign of a participant that joined. False from daemons that predate
-    /// it.
+    /// Whether this is the author's first readable `card` in the channel.
+    /// Participants can publish it long after joining. False from daemons
+    /// that predate this field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first_card: bool,
     /// For a `card` that changes its author's display name in the channel,

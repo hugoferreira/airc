@@ -630,10 +630,10 @@ impl Chat {
                     }
                 }
             }
-            Event::Ack(stream, position, result) => {
-                self.app.pending_ack = None;
+            Event::Ack(stream, result) => {
+                self.app.pending_acks = self.app.pending_acks.saturating_sub(1);
                 match result {
-                    Ok(()) => {
+                    Ok(position) => {
                         self.app.ack_retry = None;
                         if self.app.stream.as_ref() == Some(&stream)
                             && let Some(page) = &mut self.app.timeline.page

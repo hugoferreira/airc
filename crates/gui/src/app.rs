@@ -154,7 +154,8 @@ struct App {
     reaction_menu: Option<(String, bool)>,
     later: crate::later::Later,
     pending_jump: Option<PendingJump>,
-    pending_ack: Option<(Stream, u64)>,
+    /// An explicit Mark as Read can follow an automatic acknowledgement in flight.
+    pending_acks: usize,
     ack_retry: Option<Instant>,
     /// The stream in which a message was marked unread. Its read cursor
     /// stays where that put it until another stream is opened.

@@ -222,7 +222,13 @@ impl Chat {
                 return;
             }
         };
-        self.app.modal = None;
+        if let Some(Content::Task(form)) = self.app.modal.take().map(|dialog| dialog.content)
+            && matches!(target, PendingWrite::Dialog)
+            && let Some(source) = form.source
+        {
+            self.finish_send(source);
+            return;
+        }
         if matches!(target, PendingWrite::MailboxRegistration)
             && let Some(window) = &mut self.app.settings
         {

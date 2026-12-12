@@ -5707,7 +5707,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -7561,7 +7561,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -8306,7 +8306,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -8849,7 +8849,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -10254,7 +10254,7 @@ source: crates/cli/tests/cli/output.rs
           "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
         },
         "first_card": {
-          "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+          "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
           "type": "boolean"
         },
         "forwarded": {
@@ -10603,7 +10603,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -11137,7 +11137,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -14548,7 +14548,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -15114,7 +15114,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {
@@ -15766,7 +15766,7 @@ source: crates/cli/tests/cli/output.rs
               "description": "The effective revision, when the message was edited: `text` and\n`mentions` are already its. Absent from daemons that predate it."
             },
             "first_card": {
-              "description": "Whether a `card` is its author's first in the channel: the first\nsign of a participant that joined. False from daemons that predate\nit.",
+              "description": "Whether this is the author's first readable `card` in the channel.\nParticipants can publish it long after joining. False from daemons\nthat predate this field.",
               "type": "boolean"
             },
             "forwarded": {

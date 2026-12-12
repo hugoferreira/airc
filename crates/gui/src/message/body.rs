@@ -164,6 +164,11 @@ impl BodyLayout {
         text_width: f32,
     ) -> Self {
         let kind = Kind::of(message);
+        let fence_width = if layout.docked_thread {
+            text_width
+        } else {
+            layout.fence_width
+        };
         let (presentation, mut body) = kind.present(message, names);
         if message.ignored {
             body = if body.is_empty() {
@@ -211,7 +216,7 @@ impl BodyLayout {
                 ui,
                 parts,
                 text_width,
-                layout.fence_width,
+                fence_width,
                 layout.max_fence_height,
                 typography,
                 syntax::Plan::default(),
@@ -258,7 +263,7 @@ impl BodyLayout {
             ui,
             content.parts,
             text_width,
-            layout.fence_width,
+            fence_width,
             layout.max_fence_height,
             typography,
             content.syntax,
@@ -910,7 +915,8 @@ mod tests {
             repository: Some("hugoferreira/airc".to_owned()),
         })
         .unwrap();
-        let source = "Merged hugoferreira/homebrew-tap#2, see 13f61e9.";
+        let source = "Merged hugoferreira/homebrew-tap#2, see 13f61e9 and `765d0114`. \
+            See `scripts/development-agents/deploy.py:185-201`.";
         let origin = pos2(12.0, 12.0);
         let mut body = None;
         let mut draw = |events| {
@@ -977,20 +983,34 @@ mod tests {
         });
         assert!(ring, "no icon drawn in {space:?}");
 
-        let (_, label) = glyph_rect(&text.galley, at + reference.len() - 1).unwrap();
-        let click = text.pos + label.center().to_vec2();
-        let button = |pressed| Event::PointerButton {
-            pos: click,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
-        draw(vec![Event::PointerMoved(click), button(true)]);
-        let output = draw(vec![button(false)]);
-        assert!(output.platform_output.commands.iter().any(|command| {
-            matches!(command, OutputCommand::OpenUrl(url)
-                if url.url == "https://github.com/hugoferreira/homebrew-tap/issues/2")
-        }));
+        for (index, destination) in [
+            (
+                at + reference.len() - 1,
+                "https://github.com/hugoferreira/homebrew-tap/issues/2",
+            ),
+            (
+                shown.find("765d0114").unwrap(),
+                "https://github.com/hugoferreira/airc/commit/765d0114",
+            ),
+            (
+                shown.find("185-201").unwrap(),
+                "https://github.com/hugoferreira/airc/blob/HEAD/scripts/development-agents/deploy.py#L185-L201",
+            ),
+        ] {
+            let (_, label) = glyph_rect(&text.galley, index).unwrap();
+            let click = text.pos + label.center().to_vec2();
+            let button = |pressed| Event::PointerButton {
+                pos: click,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(vec![Event::PointerMoved(click), button(true)]);
+            let output = draw(vec![button(false)]);
+            assert!(output.platform_output.commands.iter().any(|command| {
+                matches!(command, OutputCommand::OpenUrl(url) if url.url == destination)
+            }));
+        }
     }
 
     const CHECKLIST: &str = "Progress so far:\n\n- [x] Locate the checkout and its state\n\

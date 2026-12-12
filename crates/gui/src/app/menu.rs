@@ -213,8 +213,11 @@ impl Chat {
                 })
             }
             Command::MarkRead => {
-                if let Some(position) = self.last_position() {
-                    self.mark_read(position);
+                if let Some(stream) = self.app.stream.clone()
+                    && let Some(position) = self.last_position()
+                {
+                    let historical = self.app.anchor != crate::daemon::Anchor::Latest;
+                    self.mark_read(stream, historical.then_some(position));
                 }
                 return;
             }
@@ -324,12 +327,19 @@ impl Chat {
     }
 
     fn last_position(&self) -> Option<u64> {
-        self.app
-            .timeline
-            .page
-            .as_ref()?
-            .items
+        let page = self.app.timeline.page.as_ref()?;
+        let reply = self
+            .app
+            .thread
+            .as_ref()
+            .filter(|thread| Some(&thread.key.stream) == self.app.stream.as_ref())
+            .and_then(|thread| thread.timeline.page.as_ref())
+            .and_then(|thread| thread.items.last());
+        page.items
             .last()
-            .map(|message| message.position)
+            .into_iter()
+            .chain(reply)
+            .map(|item| item.position)
+            .max()
     }
 }
