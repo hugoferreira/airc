@@ -110,6 +110,9 @@ Feature: Exchange lifecycle decisions on authenticated group routes
       Then Ben reads these messages: "Opening report"
       And the replica for Ben holds no selected lifecycle proof
 
+      When Cara starts synchronization with Ben
+      Then Cara has queued no lifecycle frames for Ben
+
       When the replicas synchronize
       And Ben records received lifecycle evidence
       Then the replica for Ben selects "deletion"

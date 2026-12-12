@@ -1,8 +1,8 @@
 use super::*;
 use airc_proto::lifecycle::{
     ArchiveBoundary, ArchiveStructuralRange, DeletionClaim, LifecycleApproval, LifecycleApprover,
-    LifecycleAuthorityHead, LifecycleEvidence, LifecycleProof, LifecycleSeatTransfer,
-    LifecycleStatement, SeatTransferStatement,
+    LifecycleAuthorityHead, LifecycleEvidence, LifecycleExchange, LifecycleProof,
+    LifecycleSeatTransfer, LifecycleStatement, SeatTransferStatement,
 };
 use airc_proto::migration::{MigrationHead, MigrationHistory};
 use airc_proto::owner::{OwnerChange, OwnerRecord, RecoveryPolicy, VerifiedOwnerHistory};
@@ -983,6 +983,34 @@ fn structural_archive_entry(s: &mut Scenario, actor: String, message: String, si
             "the signed structural header can still travel"
         );
     }
+}
+
+#[when(regex = r"^(\w+) starts synchronization with (\w+)$")]
+fn start_sync(s: &mut Scenario, sender: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&sender].0);
+    assert!(node.take_outbound().is_empty());
+    node.sync(&c.participants[&receiver].0, now).unwrap();
+}
+
+#[then(regex = r"^(\w+) has queued no lifecycle frames for (\w+)$")]
+fn no_lifecycle_frames(s: &mut Scenario, sender: String, receiver: String) {
+    let c = s.channel();
+    let peer = &c.participants[&receiver].0;
+    let frames = c.world.node(&c.participants[&sender].0).take_outbound();
+    let mut sync = false;
+    for frame in frames {
+        let datagram = frame.datagram;
+        if datagram.to == *peer {
+            assert!(!LifecycleExchange::recognizes(&datagram.bytes));
+            sync |= matches!(
+                Wire::from_bytes(&datagram.bytes),
+                Ok(Wire::Sync { reply: false, .. })
+            );
+        }
+    }
+    assert!(sync, "expected a sync request to {receiver}");
 }
 
 #[then(regex = r"^(\w+) has (a|no) report from (\w+) for the selected proof$")]

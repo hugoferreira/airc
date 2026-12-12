@@ -499,11 +499,12 @@ a reader saw a writer join and then lose membership. The writer was
 offline during revocation and deletion. With the creating owner offline,
 the reader purged history and restarted. The former writer restored a
 checkpoint at a new endpoint with the same identity and could still
-read the earlier message. After synchronization the writer selected
-the exact deletion from the reader and refused history access. The
-reader saw a receipt from the new endpoint and then a signed deletion
-claim after the writer purged history. This check uses simulated
-transport and node checkpoints.
+read the earlier message. Before the new endpoint sent its transport
+binding, the reader queued a sync request without any lifecycle frames.
+After synchronization the former writer selected the same deletion
+proof and refused history access. The reader saw a receipt from the
+new endpoint and then a signed deletion claim after the former writer
+purged history. This check uses simulated transport and node checkpoints.
 Run `cargo xtask scenario node former_endpoint` to repeat it.
 
 In five [partition scenarios](../../crates/node/tests/features/sim/lifecycle/partition.feature),

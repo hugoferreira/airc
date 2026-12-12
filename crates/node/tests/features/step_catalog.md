@@ -127,6 +127,8 @@ remains a separate step.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
+| When | `^(\w+) starts synchronization with (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
+| Then | `^(\w+) has queued no lifecycle frames for (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Then | `^(\w+) has (a\|no) report from (\w+) for the selected proof$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | Then | `^(\w+) has (a\|no) deletion claim from (\w+)( until one minute after the latest issue time)?$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
 | When | `^(\w+) completes local purge and sends a deletion claim to (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs) |
