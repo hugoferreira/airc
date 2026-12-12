@@ -582,7 +582,8 @@ deletion and restart the issuer kept both verifiers. When the first
 invitation expired, the issuer removed its verifier from the journal.
 The invitee reported `invitation_expired` and held no proof. The second
 invitation retrieved the exact signed deletion and group reads failed.
-Disabling removal of expired verifiers failed the journal check.
+Shortening the lifetime by five seconds failed the retention check.
+Disabling removal of expired verifiers failed the cleanup check.
 
 The daemon fixture checks an exhausted invitation, refusal of stopped
 backup before reclamation, proof-only retrieval across both peers'

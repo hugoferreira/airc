@@ -122,9 +122,8 @@ Feature: Local submission of signed channel lifecycle decisions
       And the primary identity completes the proof upload
       And the lifecycle daemon restarts
       Then the local lifecycle reports deleted
-      And the issuer still holds both invitation verifiers
-      When the first invitation expires
-      Then the issuer removes only the first verifier
+      And the issuer keeps both verifiers until the first invitation expires
+      And the issuer removes only the first verifier
       When the invitee tries the expired invitation
       Then the join fails with invitation_expired without a deletion proof
       When the invitee uses the other invitation

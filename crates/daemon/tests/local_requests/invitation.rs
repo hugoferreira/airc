@@ -298,12 +298,7 @@ async fn compact_invitations(s: &mut Lifecycle) {
 }
 
 fn verifiers(s: &Lifecycle) -> [bool; 2] {
-    let state = airc_store::read_private(
-        &s.local.running().paths.journal(),
-        b"compact-capabilities/v1",
-    )
-    .unwrap()
-    .unwrap();
+    let state = crate::common::compact_state(&s.local.running().paths).unwrap();
     s.compact_invites
         .as_ref()
         .unwrap()
@@ -316,16 +311,26 @@ fn verifiers(s: &Lifecycle) -> [bool; 2] {
         })
 }
 
-#[then("the issuer still holds both invitation verifiers")]
-fn retained(s: &mut Lifecycle) {
-    assert_eq!(verifiers(s), [true, true]);
-    assert!(text::now_ms() < s.compact_invites.as_ref().unwrap()[0].expires_ms);
-}
-
-#[when("the first invitation expires")]
-async fn expire(s: &mut Lifecycle) {
+#[then("the issuer keeps both verifiers until the first invitation expires")]
+async fn retained(s: &mut Lifecycle) {
     let expiry = s.compact_invites.as_ref().unwrap()[0].expires_ms;
-    time::sleep(Duration::from_millis(expiry.saturating_sub(text::now_ms()))).await;
+    let mut held = verifiers(s);
+    let mut now = text::now_ms();
+    assert!(
+        now < expiry,
+        "restart took longer than the invitation lifetime"
+    );
+    time::timeout(Duration::from_secs(15), async {
+        while now < expiry {
+            assert_eq!(held, [true, true], "a verifier disappeared before expiry");
+            time::sleep(Duration::from_millis((expiry - now).min(250))).await;
+            held = verifiers(s);
+            // Sample time after each read in case it straddled expiry.
+            now = text::now_ms();
+        }
+    })
+    .await
+    .expect("the first invitation did not expire");
 }
 
 #[then("the issuer removes only the first verifier")]
@@ -363,7 +368,7 @@ async fn expired_join(s: &mut Lifecycle) {
 
 #[then("the join fails with invitation_expired without a deletion proof")]
 async fn no_proof(s: &mut Lifecycle) {
-    assert_eq!(s.error.as_ref().unwrap().code, "invitation_expired");
+    assert_eq!(s.error.take().unwrap().code, "invitation_expired");
     let status = s
         .local
         .running()
