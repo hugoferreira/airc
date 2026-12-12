@@ -12,6 +12,8 @@ mod delegation;
 mod introduction;
 mod lifecycle;
 mod lifecycle_proof;
+mod revisions;
+mod sealing;
 mod signing;
 #[path = "../support/mod.rs"]
 mod support;
@@ -25,6 +27,9 @@ use cucumber::{World, given, then, when};
 struct Protocol {
     case: Option<body::Case>,
     signing: Option<signing::Case>,
+    sealing: Option<airc_crypto::SuiteId>,
+    wrap: Option<Box<sealing::Wrapped>>,
+    revisions: Option<Box<revisions::Setup>>,
     introduction: Option<Box<introduction::Case>>,
     digest: Option<airc_crypto::Digest>,
     lifecycle: Option<lifecycle::Case>,

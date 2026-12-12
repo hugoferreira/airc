@@ -12,6 +12,7 @@ struct Storage {
     original: Zeroizing<Vec<u8>>,
     before: Option<Keys>,
     prior_peer: Option<PublicKey>,
+    prior_credential: Option<CredentialRef>,
     opened: Option<Keys>,
     phrase: SecretString,
     sealed: bool,
@@ -40,6 +41,7 @@ impl Storage {
             original: Zeroizing::default(),
             before: None,
             prior_peer: None,
+            prior_credential: None,
             opened: None,
             phrase: "fixture seal 42".into(),
             sealed: false,
@@ -120,6 +122,7 @@ fn v2(s: &mut Storage, name: String, mode: String) {
         s.password(),
         (mode == "credentials").then_some(&s.store),
     ));
+    s.prior_credential = s.file().credential;
     s.before = Some(keys);
 }
 
@@ -207,7 +210,12 @@ fn open(s: &mut Storage) {
 
 #[then("the opened keys match the original identity")]
 fn identity(s: &mut Storage) {
-    s.check_identity(s.opened.as_ref().expect("opened keys"));
+    let opened = s.opened.as_ref().expect("opened keys");
+    s.check_identity(opened);
+    if s.version == KEY_FILE_VERSION {
+        let original = s.before.as_ref().expect("original keys");
+        assert!(opened.peer_auth.expose() == original.peer_auth.expose());
+    }
 }
 
 #[then("reopening preserves all four keys and the file")]
@@ -273,10 +281,15 @@ fn backup(s: &mut Storage) {
     }
 }
 
-#[then("the credential reference has changed")]
+#[then("the new credential replaces the old one after directory sync")]
 fn replaced(s: &mut Storage) {
-    let old: KeyFile = serde_json::from_slice(&s.original).unwrap();
-    assert!(old.credential.unwrap().id() != s.file().credential.unwrap().id());
+    let old = s.prior_credential.as_ref().expect("previous credential");
+    let current = s.file().credential.expect("replacement credential");
+    let entries = s.store.data.borrow();
+    assert!(current.id() != old.id());
+    assert!(entries.contains_key(current.id()));
+    assert_eq!(entries.contains_key(old.id()), !cfg!(unix));
+    assert_eq!(entries.len(), if cfg!(unix) { 1 } else { 2 });
 }
 
 #[given("an identical private backup exists")]
@@ -341,6 +354,7 @@ fn seal(s: &mut Storage) {
 
 #[when("I rotate the peer authentication key")]
 fn rotate(s: &mut Storage) {
+    s.prior_credential = s.file().credential;
     s.prior_peer = Keys::public(&s.paths).unwrap().peer_auth;
     s.opened = Some(Keys::rotate_peer_auth_with(&s.paths, s.password(), &s.store).unwrap());
 }

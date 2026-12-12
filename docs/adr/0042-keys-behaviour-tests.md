@@ -83,8 +83,16 @@ One Rust test remains, for the concurrent upgrade. The crate gains `airc-testing
 
 ## Verification
 
-`cargo test --locked -p airc-keys` now runs 31 scenarios and the
-two-writer test. The original 11 tests passed before migration.
+`cargo test --locked -p airc-keys` passed 40 scenarios (389 steps) and the
+two-writer test on macOS. The three production suites now exercise
+version 2 upgrades in clear, sealed and credential storage, rotation
+through all three modes, and retries of a credential move. A move of a
+current file must preserve the original peer authentication key too.
+After credential replacement the previous entry is removed only after
+directory sync. The in-memory store checks both references. The non-Unix
+fallback that keeps the old entry still needs a platform run.
+
+The original 11 tests passed before migration.
 The disposition table maps each to its observations. The credential
 rollback cases include a conflicting backup and deletion of the new
 entry. The upgrade cases also reuse a matching private backup.

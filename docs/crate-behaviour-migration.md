@@ -157,7 +157,12 @@ The post-quantum retry adds an example to the same credential move
 outline. The wrong storage mode failed at the feature line with the
 actual mode. In a local debug build the target went from 0.79 s to
 3.11 s for 31 scenarios and the concurrency test. The features have
-251 lines and the bindings 442, excluding the shared file fixtures.
+251 lines and the bindings 442 at that measurement, excluding the shared
+file fixtures. The expanded matrix passed 40 scenarios and 389 steps
+plus the concurrent upgrade test on macOS. Hybrid upgrades and rotation
+use the same steps. Current-file moves compare all four keys. The
+credential replacement check follows the directory sync guarantee.
+Non-Unix retention of the previous entry still needs a platform run.
 
 
 Each crate adds a subsection here with the records from step 6.
@@ -709,7 +714,11 @@ a zero limit, timeout, and clearing a queue with an active send. The
 one-place scenario reuses the two-place scenario's steps. A paused
 clock and transport acknowledgements give distinct observations of
 admission, completion, and cancellation. The original outbox test
-moved to this feature. The journal families now run in 55 scenarios.
+moved to this feature. The original journal migration ran 55 scenarios.
+With introductions, later versions and mixed driver batches, the journal
+runner passed 108 scenarios and 626 steps on macOS. A failure on the
+second insert leaves only a previous renewal after reopening. A cutoff
+between two chats restores both in order with no tail.
 [Journal evidence](adr/0045-runtime-behaviour-tests.md#journal-evidence)
 records the assertion map, backed by 236 feature lines and 864 binding
 lines. The additional rehearsal rows reuse the lock and directory
@@ -723,10 +732,24 @@ observations. Before migration the Runtime library took 2.00 s locally. The comb
 Classic, registry and display tests and six hybrid tests to 40 scenarios.
 The suite rows reuse the signing, KEM and encryption steps. The RFC and
 X-Wing fixtures remain independent inputs. The generated scalar check,
-export tool, measurements and later fingerprint tests stay in Rust.
-The six features have 160 lines and the bindings 378. The new runner took
+export tool and measurements stay in Rust.
+The original six features had 160 lines and the bindings 378. The new runner took
 0.74 s locally. The baseline unit tests took 0.01 s and the hybrid
 target included the generated scalar check.
+
+The two native [fingerprint](../crates/crypto/tests/features/keys/fingerprints.feature)
+tests became five examples. For bytes 0 through 31, an independent
+Python SHA-384 calculation reproduced all three suite-tagged peer
+fingerprints and the invitation and contact verifiers. Each field,
+including the domain, has a big-endian 64-bit length prefix. The suite
+is a big-endian 16-bit field. Both compact cases check redacted debug
+output. The Crypto runner passed 45 scenarios and 133 steps on macOS.
+
+**Mutation limit.** The generated removal of `CompactSecret::drop`
+survived. The implementation calls `zeroize` there. A safe public
+interface cannot observe the bytes of a value after destruction.
+Review that call when changing the representation. The verifier and
+debug checks establish no guarantee about erasure after drop.
 
 ### Protocol
 
@@ -748,6 +771,16 @@ also covers the oversized text assertion. The new cases check ordered
 overlap, mismatched avatar formats and both sides of the chain limit.
 The [introduction scenarios](adr/0078-private-references-and-introductions.md#verification)
 are separate from the migration.
+
+The four revision tests, two hybrid tests and two sealing and wrap tests
+from `protocol.rs` became 21 scenarios. [Revisions](../crates/proto/tests/features/content/revisions.feature)
+check detached header signatures and IDs, changed ciphertext, forks,
+both inclusive edit boundaries, stream and author, a missing or different
+retraction target and the reason byte limit. [Sealing](../crates/proto/tests/features/keys/sealing.feature)
+checks chain, key and position, wrap context, both ends of an
+encapsulation and the largest hybrid update. All three suites exercise
+detachment and wrapping. The Protocol runner passed 488 scenarios and
+1,839 steps on macOS.
 
 - **First family.** `tests/features/body/`: the stateless rules of the
   bodies, in eight features with 63 rules and 336 scenarios. A
@@ -801,9 +834,7 @@ are separate from the migration.
   with them misses only the 51 in `limits.rs`.
 - **Not covered.**
   - Forge addresses, forge links of a sub-channel edit, cards,
-    statuses, key requests, and retractions: tests in
-    `tests/protocol.rs` and `tests/revisions.rs` state them, and they
-    move with those tests.
+    statuses and key requests remain with `tests/protocol.rs`.
   - A list of recipients, dependents, or observers that is out of
     order in a key update: the binding sorts the wraps, so a scenario
     states only a recipient that appears two times.

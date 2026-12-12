@@ -416,3 +416,39 @@ fn retried(w: &mut Disk) {
     }
     journal.compact().unwrap();
 }
+
+#[when(expr = "the driver records two chats with a retention cutoff of {int} between them")]
+fn mixed_retention(w: &mut Disk, ms: u64) {
+    let h = w.history.as_mut().unwrap();
+    let me = seeded_node(SEED).1;
+    send(&mut h.node, &me, &h.channel, ms + 1);
+    h.node
+        .set_retention(&h.channel, Some(ms), retry_key(2))
+        .unwrap();
+    send(&mut h.node, &me, &h.channel, ms + 2);
+    let records = h.node.take_stored();
+    // A send may also emit local records. The cutoff must be inside the batch.
+    let cutoff = records
+        .iter()
+        .position(|r| matches!(r, Stored::Retention { .. }))
+        .unwrap();
+    assert!(cutoff > 0 && cutoff + 1 < records.len());
+    driver::record(w.journal.as_mut().unwrap(), &mut h.node, &records).unwrap();
+}
+
+#[then("both chats after the cutoff survive in order")]
+fn mixed_history(w: &mut Disk) {
+    let mut restored = w.restored(SEED);
+    let h = w.history.as_mut().unwrap();
+    let me = seeded_node(SEED).1;
+    let chats = |node: &mut Node| {
+        node.read(&me, &h.channel, 0, usize::MAX)
+            .unwrap()
+            .into_iter()
+            .filter(|item| matches!(item.body, airc_proto::Body::Chat { .. }))
+            .collect::<Vec<_>>()
+    };
+    let expected = chats(&mut h.node);
+    assert_eq!(expected.len(), 2);
+    assert_eq!(chats(&mut restored), expected);
+}

@@ -514,7 +514,85 @@ fn guide(command: ChannelGuideCommand, session: &Session) -> Result<Output, Fail
 }
 
 pub(super) fn contact(command: ContactCommand, session: &Session) -> Result<Output, Failure> {
+    let save = |request, message: &str| {
+        let value = session.call(request)?;
+        Ok(Output::single(value, String::new(), message.to_owned()))
+    };
     let value = match command {
+        ContactCommand::Requests { after } => {
+            let value = session.call(Request::IntroductionRequests { after })?;
+            let page: api::IntroductionPage = typed(&value)?;
+            let mut output = Output::listing(
+                value,
+                &page.requests,
+                |item| {
+                    vec![
+                        item.request.clone(),
+                        item.introducer.clone(),
+                        item.expires_ms.to_string(),
+                        item.approved.to_string(),
+                    ]
+                },
+                |item| {
+                    format!(
+                        "{}  Introducer {}  Expires {}  {}",
+                        printable(&item.request),
+                        printable(&item.introducer),
+                        utc(item.expires_ms),
+                        if item.approved {
+                            "Approved, can withdraw"
+                        } else {
+                            "Awaiting decision"
+                        }
+                    )
+                },
+                Some("No pending introductions on this page."),
+            );
+            if !page.requests.is_empty() {
+                output.text.push_str("\nThe contact accept command approves sharing your primary contact after both approvals. It cannot replace a reserved private identity. Trust applies only to that request. A dishonest introducer could substitute keys.");
+            }
+            if let Some(next) = page.next {
+                output
+                    .text
+                    .push_str(&format!("\nContinue with --after {}", printable(&next)));
+                let plain = output.plain.get_or_insert_default();
+                if !plain.is_empty() {
+                    plain.push('\n');
+                }
+                plain.push_str(&format!("next\t{}", crate::output::field(&next)));
+            }
+            return Ok(output);
+        }
+        ContactCommand::Accept {
+            request,
+            trust_introducer,
+        } => {
+            return save(
+                Request::IntroductionAccept {
+                    request,
+                    trust_introducer,
+                },
+                "Primary contact approved locally for this request.",
+            );
+        }
+        ContactCommand::Decline { request } => {
+            return save(
+                Request::IntroductionDecline { request },
+                "Refusal recorded locally.",
+            );
+        }
+        ContactCommand::Dismiss { request } => {
+            return save(
+                Request::IntroductionDismiss { request },
+                "Request closed locally.",
+            );
+        }
+        ContactCommand::BlockIntroducer { request } => {
+            return save(
+                Request::IntroductionBlock { request },
+                "Introducer blocked locally.",
+            );
+        }
         ContactCommand::Introduced => session.call(Request::ContactIntroduced)?,
         ContactCommand::Issue { ttl } => session.call(Request::ContactIssue {
             ttl_ms: ttl.saturating_mul(1000),

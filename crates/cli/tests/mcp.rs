@@ -762,6 +762,7 @@ fn the_server_follows_the_protocol() {
             "join_resume",
             "join_cancel",
             "request_keys",
+            "introduction_requests",
             "introduced_contact",
             "resolve_contact",
             "grant",

@@ -105,18 +105,40 @@ impl Party {
         request: &RecipientRequest,
         alice: &mut Party,
         handle: &Introduction,
+        opposite: &mut Party,
+        other: &RecipientRequest,
     ) -> Relay {
         let Status::Accepted { decision, .. } = self.respond(request, Response::Receive) else {
             panic!("approval unavailable")
         };
         let challenge = self.node.introduction_challenge().unwrap();
-        let Progress::Confirmed { binding, proof } = alice.coordinate(
-            handle,
-            Action::Confirm {
-                decision: &decision,
-                challenge: challenge.nonce(),
+        let mut check = |revalidation| {
+            alice.coordinate(
+                handle,
+                Action::Confirm {
+                    decision: &decision,
+                    challenge: challenge.nonce(),
+                    revalidation,
+                },
+            )
+        };
+        let Progress::Revalidate {
+            binding,
+            challenge: opaque,
+        } = check(None)
+        else {
+            panic!("missing opposite binding")
+        };
+        let Status::Revalidated(reply) = opposite.respond(
+            other,
+            Response::Revalidate {
+                binding: &binding,
+                challenge: &opaque,
             },
         ) else {
+            panic!("opposite consent unavailable")
+        };
+        let Progress::Confirmed { binding, proof } = check(Some(&reply)) else {
             panic!("no current binding")
         };
         let Status::Outbound(relay) = self.respond(
@@ -474,8 +496,12 @@ fn exchange(s: &mut Scenario) {
         t.alice.coordinate(&t.handle, Action::Answer(&yes)),
         Progress::Committed(_)
     ));
-    let left = t.charlie.release(&t.first, &mut t.alice, &t.handle);
-    let right = t.bob.release(&second, &mut t.alice, &t.handle);
+    let left = t
+        .charlie
+        .release(&t.first, &mut t.alice, &t.handle, &mut t.bob, &second);
+    let right = t
+        .bob
+        .release(&second, &mut t.alice, &t.handle, &mut t.charlie, &t.first);
     let Status::Received {
         identity,
         peer: to_cedar,

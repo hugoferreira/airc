@@ -12,6 +12,7 @@ use std::sync::Arc;
 #[derive(Default, World)]
 struct Crypto {
     suite: Option<SuiteId>,
+    fingerprint: Option<airc_crypto::KeyFingerprint>,
     registry: Registry,
     verification: Option<Result<(), Error>>,
     signed: Option<(SecretKey, PublicKey, Signature)>,
@@ -233,6 +234,42 @@ fn hash(w: &mut Crypto) {
     let suite = w.suite();
     assert_eq!(suite.hash(&[b"ab", b"c"]), suite.hash(&[b"abc"]));
     assert_ne!(suite.hash(&[b"abc"]), suite.hash(&[b"abd"]));
+}
+
+#[when("I fingerprint the peer authentication key")]
+fn fingerprint(w: &mut Crypto) {
+    let key = PublicKey::new(w.suite().id(), (0..32).collect());
+    w.fingerprint = Some(airc_crypto::KeyFingerprint::peer_auth(&key));
+}
+
+fn fixture_secret() -> airc_crypto::CompactSecret {
+    use serde::{
+        Deserialize,
+        de::value::{Error, SeqDeserializer},
+    };
+    let bytes = SeqDeserializer::<_, Error>::new(0_u8..32);
+    airc_crypto::CompactSecret::deserialize(SeqDeserializer::new(std::iter::once(bytes))).unwrap()
+}
+
+#[when(regex = r"^I derive the compact (invitation|contact) verifier$")]
+fn verifier(w: &mut Crypto, usage: String) {
+    let secret = fixture_secret();
+    w.fingerprint = Some(match usage.as_str() {
+        "invitation" => secret.invitation_verifier(),
+        "contact" => secret.contact_verifier(),
+        _ => unreachable!(),
+    });
+}
+
+#[then(regex = r"^the fingerprint is ([0-9a-f]+)$")]
+fn pinned(w: &mut Crypto, expected: String) {
+    let actual = w.fingerprint.unwrap().to_bytes();
+    assert_eq!(hex::ToHex::encode_hex::<String>(&actual), expected);
+}
+
+#[then("debug output hides the compact secret")]
+fn redacted(_: &mut Crypto) {
+    assert!(format!("{:?}", fixture_secret()) == "CompactSecret(..)");
 }
 
 #[test]

@@ -483,6 +483,33 @@ pub enum Request {
         /// Number of identities admitted.
         uses: u32,
     },
+    /// List the primary identity's pending introduction requests.
+    IntroductionRequests {
+        /// Local continuation returned by the previous page.
+        after: Option<String>,
+    },
+    /// Choose the primary identity and explicitly trust this introducer for one request.
+    IntroductionAccept {
+        /// Local reference to the exact request.
+        request: String,
+        /// Verified signing identity trusted to confirm the opposite contact for this exchange.
+        trust_introducer: String,
+    },
+    /// Decline or withdraw one local decision before contact release.
+    IntroductionDecline {
+        /// Local reference to the exact request.
+        request: String,
+    },
+    /// Close a pending request without a reply.
+    IntroductionDismiss {
+        /// Local reference to the exact request.
+        request: String,
+    },
+    /// Block the introducer of this verified request for the local identity.
+    IntroductionBlock {
+        /// Local reference to the exact request.
+        request: String,
+    },
     /// Read the peer contact installed on this independent private identity.
     /// Does not release a contact, dial a peer or start an introduction.
     ContactIntroduced,

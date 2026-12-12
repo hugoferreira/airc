@@ -227,6 +227,8 @@ tools! {
         "Issues a compact bearer invitation to a hybrid group for up to 32 readers or writers. Operators can invite with history from admission, and admins can also include earlier history. Share the invitation only with its intended holder. Each call issues a new token.";
     "request_keys" => ChannelRequestKeys [Writes]
         "Asks the group operators and admins to resend the channel keys this identity is entitled to. Each call writes a separate request entry.";
+    "introduction_requests" => IntroductionRequests [Local]
+        "Lists pending requests and withdrawable approvals for the primary identity. Records expiry locally. Continue with after set to next even on empty pages. Local references only. No consent or contact exchange. A dishonest introducer could substitute keys.";
     "introduced_contact" => ContactIntroduced [Reads]
         "Reads the peer contact saved for this private identity for use with dm. Only the primary connection can read it. Does not start or approve an introduction or connect to the peer.";
     "resolve_contact" => ContactResolveReference [Writes]
@@ -319,6 +321,10 @@ tools! {
 pub(super) const WITHOUT_TOOL: &[Operation] = {
     use Operation::*;
     &[
+        IntroductionAccept,
+        IntroductionDecline,
+        IntroductionDismiss,
+        IntroductionBlock,
         WebIssue,
         WebRevoke,
         WebOffer,

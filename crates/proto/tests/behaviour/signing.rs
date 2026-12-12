@@ -18,7 +18,7 @@ pub(super) struct Case {
     result: Option<Result<Verified, Error>>,
 }
 
-fn suite(name: &str) -> SuiteId {
+pub(super) fn suite(name: &str) -> SuiteId {
     match name {
         "classic" => Classic::ID,
         "post-quantum" => PostQuantum::ID,

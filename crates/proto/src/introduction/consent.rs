@@ -1,9 +1,80 @@
 //! Evidence kept on one leg of an introduction.
 use super::Binding;
-use crate::encoding::validate_digest;
-use crate::{Error, Result, Signable, Signed, limits};
+use crate::encoding::{domain_hash, validate_digest};
+use crate::{Error, Result, Signable, Signed, encode, limits};
 use airc_crypto::{Digest, PublicKey, Registry};
 use serde::{Deserialize, Serialize};
+
+/// Evidence for the introducer alone. The other recipient attests that
+/// its own binding still matches its local decision, without releasing
+/// its contact. Never relay its primary signing key to the challenger.
+#[derive(Serialize, Deserialize)]
+pub struct Revalidation {
+    /// Recipient that checked its local consent.
+    pub recipient: PublicKey,
+    /// ID of that recipient's signed binding.
+    pub binding: Digest,
+    /// Opaque challenge derived by the introducer.
+    pub challenge: Digest,
+}
+
+impl Signable for Revalidation {
+    const DOMAIN: &'static str = "airc/introduction/revalidation/v1";
+    const MAX_PAYLOAD_BYTES: usize = limits::MAX_INTRODUCTION_BYTES;
+
+    fn signer(&self) -> &PublicKey {
+        &self.recipient
+    }
+
+    fn validate(&self, registry: &Registry) -> Result<()> {
+        validate_digest(&self.binding, registry, "invalid revalidated binding")?;
+        validate_digest(&self.challenge, registry, "invalid revalidation challenge")
+    }
+}
+
+impl Revalidation {
+    /// Derive a one-use challenge for the opposite leg. Keep the requesting
+    /// recipient's decision ID and raw nonce on the original leg.
+    pub fn challenge(decision: &Digest, nonce: &[u8; 32], registry: &Registry) -> Result<Digest> {
+        if *nonce == [0; 32] {
+            return Err(Error::Invalid("empty introduction challenge"));
+        }
+        validate_digest(decision, registry, "invalid introduction decision")?;
+        domain_hash(
+            registry,
+            decision.suite,
+            "airc/introduction/revalidation-challenge/v1",
+            &encode(&(decision, nonce))?,
+        )
+    }
+
+    /// Check the signer, the exact opposite binding from the committed
+    /// pair and the challenge derived for this release attempt.
+    pub fn verify(
+        signed: &Signed<Self>,
+        recipient: &PublicKey,
+        binding: &Binding,
+        challenge: &Digest,
+        registry: &Registry,
+    ) -> Result<()> {
+        let evidence = signed.open(registry)?.value;
+        let id = domain_hash(
+            registry,
+            binding.introducer.suite,
+            Binding::DOMAIN,
+            &encode(binding)?,
+        )?;
+        if &evidence.recipient != recipient
+            || evidence.binding != id
+            || &evidence.challenge != challenge
+        {
+            return Err(Error::Invalid(
+                "stale or unrelated introduction revalidation",
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// A fresh assertion of an already committed binding. The recipient
 /// must compare the challenge with a pending local challenge and
@@ -19,7 +90,8 @@ pub struct Confirmation {
 }
 
 impl Signable for Confirmation {
-    const DOMAIN: &'static str = "airc/introduction/confirmation/v1";
+    // A v1 coordinator could confirm using its journal alone.
+    const DOMAIN: &'static str = "airc/introduction/confirmation/v2";
     const MAX_PAYLOAD_BYTES: usize = limits::MAX_INTRODUCTION_BYTES;
 
     fn signer(&self) -> &PublicKey {

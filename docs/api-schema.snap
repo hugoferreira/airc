@@ -64,6 +64,11 @@ source: crates/cli/tests/cli/output.rs
     "ignore_set": "Ignores",
     "inbox_read": "Inbox",
     "inbox_wait": "InboxChange",
+    "introduction_accept": "{}",
+    "introduction_block": "{}",
+    "introduction_decline": "{}",
+    "introduction_dismiss": "{}",
+    "introduction_requests": "IntroductionPage",
     "lease_release": "Written",
     "lease_renew": "Written",
     "lease_request": "Written",
@@ -1738,6 +1743,103 @@ source: crates/cli/tests/cli/output.rs
           "history",
           "ttl_ms",
           "uses"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "List the primary identity's pending introduction requests.",
+        "properties": {
+          "after": {
+            "description": "Local continuation returned by the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "const": "introduction_requests",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Choose the primary identity and explicitly trust this introducer for one request.",
+        "properties": {
+          "op": {
+            "const": "introduction_accept",
+            "type": "string"
+          },
+          "request": {
+            "description": "Local reference to the exact request.",
+            "type": "string"
+          },
+          "trust_introducer": {
+            "description": "Verified signing identity trusted to confirm the opposite contact for this exchange.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "request",
+          "trust_introducer"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Decline or withdraw one local decision before contact release.",
+        "properties": {
+          "op": {
+            "const": "introduction_decline",
+            "type": "string"
+          },
+          "request": {
+            "description": "Local reference to the exact request.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "request"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Close a pending request without a reply.",
+        "properties": {
+          "op": {
+            "const": "introduction_dismiss",
+            "type": "string"
+          },
+          "request": {
+            "description": "Local reference to the exact request.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "request"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Block the introducer of this verified request for the local identity.",
+        "properties": {
+          "op": {
+            "const": "introduction_block",
+            "type": "string"
+          },
+          "request": {
+            "description": "Local reference to the exact request.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "request"
         ],
         "type": "object"
       },
@@ -8271,6 +8373,63 @@ source: crates/cli/tests/cli/output.rs
         "changed"
       ],
       "title": "InboxChange",
+      "type": "object"
+    },
+    "IntroductionPage": {
+      "$defs": {
+        "IntroductionRequest": {
+          "description": "One local request awaiting a choice or still open to withdrawal.",
+          "properties": {
+            "approved": {
+              "description": "The recipient approved this request and can still withdraw.",
+              "type": "boolean"
+            },
+            "expires_ms": {
+              "description": "Exclusive deadline in Unix milliseconds.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "introducer": {
+              "description": "Verified signing identity of the introducer.",
+              "type": "string"
+            },
+            "request": {
+              "description": "Stable local reference to this exact signed request.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "approved",
+            "request",
+            "introducer",
+            "expires_ms"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A bounded scan of the primary identity's introduction requests.",
+      "properties": {
+        "next": {
+          "description": "Local continuation for the next scan, when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requests": {
+          "description": "Pending requests and withdrawable approvals. A page can be empty before the scan ends.",
+          "items": {
+            "$ref": "#/$defs/IntroductionRequest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "requests"
+      ],
+      "title": "IntroductionPage",
       "type": "object"
     },
     "InvitationApproval": {

@@ -388,6 +388,15 @@ observation discards its queued update, including an update queued
 behind an SDK protocol-error response.
 [Resource process tests](../../crates/cli/tests/mcp/inbox_resources.rs)
 
+Two additional stdio cases compare a due reminder with the addressed
+inbox and bind two helpers in the same group. A due reminder survived
+reconnection without advancing the inbox revision. A subsequent mention
+delivered a subscription update. Using the first helper's revision on the
+second connection returned the second helper's current revision and no
+additional items. The first helper recovered its unread mention on a
+new connection. These checks exercise real MCP processes. Host thread
+selection, idle turns and busy-session scheduling remain unverified.
+
 The daemon stores per-identity notification mutes in `state.json`
 version 7. The CLI and MCP list and set the same rules. The inbox
 filters whole channels and signed sub-channel mention origins.

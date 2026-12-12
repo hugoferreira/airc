@@ -110,6 +110,11 @@ requests! {
     ChannelJoinStage => [Daemon] handle_join_approval;
     ChannelJoinApproved => [Daemon, local] handle_join_approval;
     ChannelInviteCompact { channel } => [DaemonChannel(channel), local] handle_compact.await;
+    IntroductionRequests => [Daemon] handle_introduction;
+    IntroductionAccept => [Daemon, local] handle_introduction;
+    IntroductionDecline => [Daemon, local] handle_introduction;
+    IntroductionDismiss => [Daemon, local] handle_introduction;
+    IntroductionBlock => [Daemon, local] handle_introduction;
     ContactIntroduced => [Daemon] handle_daemon.await;
     ContactIssue => [Daemon, local] handle_compact.await;
     ContactResolve => [Daemon, local] handle_compact.await;

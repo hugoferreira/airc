@@ -15,9 +15,11 @@ Feature: Protecting upgraded identities
       Then the opened keys match the original identity
 
       Examples:
-        | source                                        |
-        | a legacy identity                             |
-        | a version 2 classic identity in clear storage |
+        | source                                             |
+        | a legacy identity                                  |
+        | a version 2 classic identity in clear storage      |
+        | a version 2 post-quantum identity in clear storage |
+        | a version 2 hybrid identity in clear storage       |
 
     Scenario: Protect a legacy identity directly
       Given a legacy identity

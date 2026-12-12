@@ -28,6 +28,7 @@ Feature: Moving private keys to credential storage
         | source                           |
         | a classic identity in clear       |
         | a post-quantum identity in clear  |
+        | a hybrid identity in clear        |
         | a legacy identity                 |
 
     Scenario: A conflicting backup rolls back a new credential

@@ -21,7 +21,7 @@
 | When | `I request an upgrade` | [Keys](../../src/tests/behaviour.rs) |
 | Then | `public inspection finds no peer authentication key` | [Keys](../../src/tests/behaviour.rs) |
 | Then | `the current file has a private original backup` | [Keys](../../src/tests/behaviour.rs) |
-| Then | `the credential reference has changed` | [Keys](../../src/tests/behaviour.rs) |
+| Then | `the new credential replaces the old one after directory sync` | [Keys](../../src/tests/behaviour.rs) |
 | Given | `an identical private backup exists` | [Keys](../../src/tests/behaviour.rs) |
 | Given | `a different backup exists` | [Keys](../../src/tests/behaviour.rs) |
 | When | `I remove the conflicting backup` | [Keys](../../src/tests/behaviour.rs) |

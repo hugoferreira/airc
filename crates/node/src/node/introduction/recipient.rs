@@ -4,7 +4,7 @@ use super::{Error, Node, Sealed};
 use airc_crypto::{Digest, KemPublicKey, KemSecretKey, KeyFingerprint, PublicKey, Registry};
 use airc_proto::introduction::{
     Binding, Choice, Confirmation, Contact, Decision, Disclosure, Leg, Permission, RefusalOutcome,
-    RefusalReceipt, Relay, Request,
+    RefusalReceipt, Relay, Request, Revalidation,
 };
 use airc_proto::{
     Error::Invalid, IdemKey, Signed, TransportBinding, TransportKind, decode_strict, encode,
@@ -136,6 +136,13 @@ pub enum Response<'a> {
         /// Required for agents. Never forwarded to either other party.
         permission: Option<&'a Signed<Permission>>,
     },
+    /// Check this leg for a release attempt on the opposite leg.
+    Revalidate {
+        /// This participant's committed binding, signed by the introducer.
+        binding: &'a Signed<Binding>,
+        /// Opaque challenge from the introducer.
+        challenge: &'a Digest,
+    },
     /// Release only against a fresh signed confirmation of both decisions.
     Release {
         /// Outstanding local challenge, consumed even on failure.
@@ -162,6 +169,8 @@ pub enum ResponseStatus {
     PrivateIdentity(Box<PrivateIdentity>),
     /// Already accepted. A duplicate request alone sends no response.
     Accepted {
+        /// True once the outgoing contact has been committed for delivery.
+        released: bool,
         /// Decision ID to use in a challenge to the coordinator.
         decision: Digest,
         /// Local identity for this relationship.
@@ -179,6 +188,8 @@ pub enum ResponseStatus {
     Closed,
     /// No contact can be released, including after clock reversal.
     Expired,
+    /// Return to the introducer alone. This never contains a contact.
+    Revalidated(Signed<Revalidation>),
     /// Only these opaque bytes may be relayed to the other recipient.
     Outbound(Relay),
     /// Authenticated peer contact, still requiring endpoint authentication.
@@ -485,6 +496,7 @@ impl Node {
             }
             (State::Accepted(a), Response::Receive) => {
                 return Ok(Status::Accepted {
+                    released: a.delivery.is_some(),
                     decision: a.decision.open(&self.registry)?.id,
                     identity: a
                         .disclosure
@@ -598,6 +610,22 @@ impl Node {
                 *state = State::Accepted(Box::new(approval));
                 Ok(result)
             }
+            Response::Revalidate { binding, challenge } => {
+                let State::Accepted(a) = state else {
+                    return Err(Invalid("introduction not accepted").into());
+                };
+                self.checked_leg(handle, a, binding, now_ms)?;
+                let evidence = Revalidation {
+                    recipient: actor.clone(),
+                    binding: binding.peek(&self.registry)?.id().clone(),
+                    challenge: challenge.clone(),
+                };
+                Ok(Status::Revalidated(Signed::seal(
+                    &evidence,
+                    &local.secret,
+                    &self.registry,
+                )?))
+            }
             Response::Release {
                 challenge,
                 binding,
@@ -606,17 +634,9 @@ impl Node {
                 let State::Accepted(a) = state else {
                     return Err(Invalid("introduction not accepted").into());
                 };
-                self.check_approval(handle, a)?;
                 Confirmation::verify(proof, binding, &challenge.0, &self.registry)?;
-                let leg = Leg {
-                    request: &handle.signed,
-                    decision: &a.decision,
-                };
-                let peer = leg.verify_binding(binding, now_ms, &self.registry)?;
+                let leg = self.checked_leg(handle, a, binding, now_ms)?;
                 if let Some(old) = &a.delivery {
-                    if old.binding.open(&self.registry)?.value.peer != peer {
-                        return Err(Invalid("changed introduction binding").into());
-                    }
                     return Ok(Status::Outbound(Relay::from_bytes(&old.outbound)?));
                 }
                 let relay = leg.seal_contact(
@@ -700,6 +720,29 @@ impl Node {
             return Err(Invalid("agent needs introduction permission").into());
         }
         Ok(())
+    }
+
+    // Both proving current consent and sending contact material must
+    // use the same saved choice, owner permission and committed peer.
+    fn checked_leg<'a>(
+        &self,
+        handle: &'a RecipientRequest,
+        approval: &'a Approval,
+        binding: &Signed<Binding>,
+        now_ms: u64,
+    ) -> crate::Result<Leg<'a>> {
+        self.check_approval(handle, approval)?;
+        let leg = Leg {
+            request: &handle.signed,
+            decision: &approval.decision,
+        };
+        let peer = leg.verify_binding(binding, now_ms, &self.registry)?;
+        if let Some(old) = &approval.delivery
+            && old.binding.open(&self.registry)?.value.peer != peer
+        {
+            return Err(Invalid("changed introduction binding").into());
+        }
+        Ok(leg)
     }
 
     fn check_approval(

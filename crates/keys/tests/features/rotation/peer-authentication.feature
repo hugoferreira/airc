@@ -19,10 +19,11 @@ Feature: Rotation of the peer authentication key
       And I rotate the peer authentication key
       Then the peer authentication key changed
       And storage is credentials
-      And the store has 1 entries
+      And the new credential replaces the old one after directory sync
       And reopening preserves all four keys and the file
 
       Examples:
         | suite        |
         | classic      |
         | post-quantum |
+        | hybrid       |
