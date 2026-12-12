@@ -30,3 +30,4 @@ mod runtime;
 mod signing;
 mod update;
 mod versions;
+mod web;

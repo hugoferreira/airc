@@ -12,6 +12,11 @@ use super::{
 };
 use crate::state::{self, Journal, Paths};
 
+mod guest;
+mod socket;
+mod view;
+pub(super) use socket::start;
+
 const KEY: &[u8] = b"browser-access";
 const HOUR: u64 = 3_600_000;
 
@@ -185,8 +190,21 @@ impl Shared {
                 && core.node.require_lifecycle_writable(group).is_ok()
                 && core.node.has_member(group, &o.issuer)
         });
-        if old != (core.web.logins.len(), core.web.offers.len()) {
+        let removed = old != (core.web.logins.len(), core.web.offers.len());
+        if removed {
+            // Commit invalidation even when local helper cleanup has to retry.
             self.commit_web(core)?;
+        }
+        let released = self.reconcile_guests(core)?;
+        if released {
+            self.commit_web(core)?;
+        }
+        if (released || removed) && core.node.deleted_channels().next().is_some() {
+            let bytes = encode(&Version::V1(core.web.clone())).map_err(api::Error::internal)?;
+            if core.journal.replace_private_for_purge(KEY, &bytes).is_err() {
+                self.fail_journal(core);
+                return Err(compact::journal_unavailable());
+            }
         }
         Ok(())
     }

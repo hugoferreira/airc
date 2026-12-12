@@ -424,7 +424,13 @@ input and an unselected daemon connection, so omit `--as`.
 
 ## Browser administration
 
-The browser endpoint and guest registration are pending. The primary local
+The browser listener is off by default. `airc daemon run --web-port 9079
+--web-origin https://chat.example` listens only on 127.0.0.1. Put the
+listener behind a trusted TLS terminator that serves the app and proxies
+only `/airc/v1`, preserving the Origin header. Treat access to the loopback
+port as access to the guest offers. Never proxy the local API.
+
+The primary local
 connection can manage registrations with `airc web`. These commands have no
 MCP equivalent. Use the canonical HTTPS origin without a trailing slash.
 
@@ -447,6 +453,16 @@ offers, guest seats and grant times. An absent value starts empty. The daemon
 caps registrations at 128 regular and guest logins combined for local issuance
 and offers at 16. Detected restores and `daemon run --restored` invalidate
 registrations and offers. Releasing a signing hold cannot reactivate them.
+
+Browser requests use the [v1 frames](adr/0079-browser-wasm-client.md).
+The daemon verifies one proof per connection, binds the current helper grant,
+and computes pages and change cursors from that helper's chat. A read or
+send supersedes a pending follow. Each response is at most 256 KiB.
+A guest receives a fresh reader with history from grant. Each offer
+allows four seats and the daemon allows eight, with eight grants per
+rolling hour. Revocation and expiry stop access independently of signed
+removal. A failed removal keeps the seat occupied for retry. A journal
+write failure stops the daemon.
 
 ## Running
 

@@ -1,0 +1,201 @@
+//! Staging and recovery under the same core lock as local admissions.
+use airc_crypto::{OsEntropy, Registry};
+use airc_node::SubIdentityAdmission;
+use airc_proto::ParticipantKind;
+use airc_web::Offer as PublicOffer;
+use tokio::time::Instant;
+
+use super::*;
+
+impl State {
+    pub(super) fn offers(&self, origin: &str) -> Vec<PublicOffer> {
+        self.offers
+            .iter()
+            .filter(|(_, o)| o.origin == origin)
+            .map(|(group, o)| PublicOffer {
+                id: o.id,
+                revision: o.revision,
+                group: text::channel(group),
+            })
+            .collect()
+    }
+
+    fn capacity(&self, group: &ChannelId, at: u64) -> bool {
+        self.seats.len() < 8
+            && self.seats.values().filter(|s| &s.group == group).count() < 4
+            && self
+                .grants
+                .iter()
+                .filter(|t| at.saturating_sub(**t) < HOUR)
+                .count()
+                < 8
+    }
+}
+
+impl Shared {
+    pub(super) fn register_guest(
+        &self,
+        id: LoginId,
+        offer: &PublicOffer,
+        origin: &str,
+        key: String,
+        deadline: Instant,
+    ) -> Result<(), api::Error> {
+        let mut core = self.core();
+        let group = channel(&offer.group)?;
+        let terms = core
+            .web
+            .offers
+            .get(&group)
+            .filter(|o| {
+                o.id == offer.id
+                    && o.revision == offer.revision
+                    && o.origin == origin
+                    && o.issuer == self.main
+            })
+            .cloned()
+            .ok_or_else(refused)?;
+        if core.journal_failed
+            || Instant::now() >= deadline
+            || core.web.logins.contains_key(&id)
+            || core.web.seats.contains_key(&id)
+            || !core.web.capacity(&group, now())
+        {
+            return Err(refused());
+        }
+        core.node
+            .require_lifecycle_writable(&group)
+            .map_err(node_error)?;
+        let (ttl, max) = core.node.sub_limits(&group).map_err(node_error)?;
+        let members = core.node.members(&group).map_err(node_error)?;
+        if !members.get(&self.main).is_some_and(|m| m.issuer.is_none())
+            || members.values().filter(|m| m.issued_by(&self.main)).count() >= usize::from(max)
+        {
+            return Err(refused());
+        }
+        let registry = Registry::default();
+        let suite = registry
+            .get(self.main.suite)
+            .map_err(api::Error::internal)?;
+        let (secret, helper) = suite
+            .sig_keygen(&mut OsEntropy)
+            .map_err(api::Error::internal)?;
+        let (kem_secret, kem) = suite
+            .kem_keygen(&mut OsEntropy)
+            .map_err(api::Error::internal)?;
+        let retry = idem(None)?;
+        let identity = text::identity(&helper);
+        core.web.seats.insert(
+            id,
+            Seat {
+                group: group.clone(),
+                helper: helper.clone(),
+                issuer: self.main.clone(),
+            },
+        );
+        self.commit_web(&mut core)?;
+        // An empty chain cannot pass startup's sub-delegation check.
+        core.store.put(
+            &self.paths,
+            identity.clone(),
+            offer.group.clone(),
+            String::new(),
+            text::hex(&retry.0),
+            0,
+            &secret,
+            &kem_secret,
+        )?;
+        if Instant::now() >= deadline {
+            return Err(refused());
+        }
+        let at = now();
+        let admission = SubIdentityAdmission {
+            secret,
+            kem_secret,
+            kind: ParticipantKind::Human,
+            role: Role::Reader,
+            lifetime_ms: terms.ttl_ms.min(ttl).min(HOUR),
+        };
+        let grant = core
+            .node
+            .admit_sub(&self.main, &group, admission, retry, at)
+            .map_err(node_error)?;
+        // A signed but uncommitted grant may never reach sync or a checkpoint.
+        if grant.subject != helper
+            || core
+                .store
+                .renew(
+                    &self.paths,
+                    &identity,
+                    text::delegation(&grant.chain),
+                    grant.expires_ms,
+                )
+                .is_err()
+            || self.record(&mut core, &group, &grant, kem).is_err()
+        {
+            self.fail_journal(&mut core);
+            return Err(compact::journal_unavailable());
+        }
+        core.web.grants.retain(|t| at.saturating_sub(*t) < HOUR);
+        core.web.grants.push(at);
+        core.web.logins.insert(
+            id,
+            Login {
+                key,
+                origin: terms.origin,
+                group,
+                helper,
+                issuer: self.main.clone(),
+                grant: grant.id,
+                writer: false,
+                expires_ms: grant.expires_ms,
+                guest: Some(terms.revision),
+            },
+        );
+        core.signing_due = true;
+        self.commit_web(&mut core)
+    }
+
+    pub(super) fn reconcile_guests(&self, core: &mut Core) -> Result<bool, api::Error> {
+        let mut released = false;
+        let orphaned: Vec<_> = core
+            .web
+            .seats
+            .iter()
+            .filter(|(id, _)| !core.web.logins.contains_key(*id))
+            .map(|(id, s)| (*id, s.clone()))
+            .collect();
+        for (id, seat) in orphaned {
+            let closed = core.node.require_lifecycle_writable(&seat.group).is_err();
+            if !closed {
+                let Ok(members) = core.node.members(&seat.group) else {
+                    continue;
+                };
+                if members.contains_key(&seat.helper) {
+                    if seat.issuer != self.main
+                        || core
+                            .node
+                            .revoke(&self.main, &seat.group, &seat.helper, idem(None)?, now())
+                            .is_err()
+                    {
+                        continue;
+                    }
+                    core.signing_due = true;
+                    if core.node.has_member(&seat.group, &seat.helper) {
+                        continue;
+                    }
+                }
+            }
+            let token = text::identity(&seat.helper);
+            if let Err(error) = core.store.remove(&self.paths, |s| s == token) {
+                tracing::warn!(%error,"guest key removal pending");
+                continue;
+            }
+            core.node.remove_identity(&seat.helper);
+            core.subs.remove(&seat.helper);
+            core.web.seats.remove(&id);
+            released = true;
+        }
+        Ok(released)
+    }
+}

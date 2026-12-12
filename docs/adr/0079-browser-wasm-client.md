@@ -3,7 +3,8 @@
 ## Status
 
 Proposed on 2026-12-12. The shared login codec, browser frames and [local administration](../daemon.md#browser-administration) are implemented.
-The endpoint, guest admission and UI are pending. Revised after security design review. The
+The loopback WebSocket listener and guest admission are implemented.
+The browser UI and HTTPS deployment are pending. Revised after security design review. The
 resource limits below are proposed defaults awaiting measurement.
 
 ## Context
@@ -267,6 +268,11 @@ administration continue when browser capacity is full.
   claim of a per-person limit.
 
 ## Verification
+
+Run `cargo test -p airc-cli --test cli -- browser_` for loopback WebSocket
+admission, a native peer observing helper authorship, filtered history and
+previews, guest write refusal, restart, revocation, two idle tabs, origin
+refusal, proof replay on another connection and declared restore.
 
 The shared codec tests cover malformed tokens, both proof purposes, changed
 fields and refusal of unknown operations and identity overrides. Run

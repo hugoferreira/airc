@@ -824,6 +824,15 @@ pub enum Ended {
 /// waits as `stop` does. With [`Options::advertise_name`] it sends the
 /// name advertisement frame of ADR 0036 to each connected endpoint.
 pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error> {
+    run_with_browser(options, None, ready).await
+}
+
+/// Runs with an optional loopback WebSocket port and exact HTTPS origin.
+pub async fn run_with_browser(
+    options: Options,
+    browser: Option<(u16, String)>,
+    ready: impl FnOnce(),
+) -> Result<Ended, Error> {
     let program = options.program_check;
     let advertise_name = options.advertise_name;
     let paths = options.paths;
@@ -922,6 +931,7 @@ pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error>
     let _registration = crate::discovery::register(&shared.paths, &text::identity(&shared.me))
         .inspect_err(|error| tracing::debug!(%error, "local daemon registration unavailable"))
         .ok();
+    let browser = web::start(browser, &shared).await.map_err(Error::Socket)?;
     ready();
 
     let mut timer = tokio::time::interval(TICK);
@@ -1003,6 +1013,10 @@ pub async fn run(options: Options, ready: impl FnOnce()) -> Result<Ended, Error>
         if shared.flush() && sweep_helpers {
             shared.forget_removed_subs(&mut shared.core(), |_| true);
         }
+    }
+    if let Some(task) = browser {
+        task.abort();
+        let _ = task.await;
     }
     if let Some(follower) = follower {
         follower.abort();
