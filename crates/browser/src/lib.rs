@@ -1,28 +1,48 @@
 //! Browser-only conversation client. The page owns socket and visibility events.
-#![cfg(target_arch = "wasm32")]
-use airc_web::{Event, Offer, Operation, Page, Request, Response, Status, Token};
-use eframe::egui;
-use std::{cell::RefCell, rc::Rc};
-use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, WebSocket};
+#![cfg(any(target_arch = "wasm32", test))]
+use airc_web::{Event, Operation, Page};
+#[cfg(target_arch = "wasm32")]
+use {
+    airc_web::{Offer, Request, Response, Status, Token},
+    eframe::egui,
+    std::{cell::RefCell, rc::Rc},
+    wasm_bindgen::prelude::*,
+    web_sys::{HtmlCanvasElement, WebSocket},
+};
 
+#[cfg(target_arch = "wasm32")]
 mod conversation;
+
+#[derive(Default, PartialEq, Eq)]
+enum Pending {
+    #[default]
+    Idle,
+    Read,
+    Send,
+    // A refusal can belong to the preceding follow. Wait for the
+    // ordered latest-page response before allowing another edit.
+    RecoverSend,
+}
 
 #[derive(Default)]
 struct View {
+    #[cfg(target_arch = "wasm32")]
     socket: Option<WebSocket>,
+    #[cfg(target_arch = "wasm32")]
     status: Option<Status>,
     page: Option<Page>,
     before: Option<String>,
     sub: Option<String>,
     draft: String,
     reply: Option<String>,
-    pending: bool,
+    pending: Pending,
     refused: bool,
+    #[cfg(target_arch = "wasm32")]
     ctx: Option<egui::Context>,
 }
 
 impl View {
+    #[cfg(target_arch = "wasm32")]
     fn send(&self, op: Operation) -> Option<()> {
         let socket = self.socket.as_ref()?;
         let bytes = serde_json::to_string(&Request::V1(op)).ok()?;
@@ -31,15 +51,80 @@ impl View {
         }
         socket.send_with_str(&bytes).ok()
     }
-    fn read(&mut self, before: Option<String>) -> Option<()> {
+
+    fn busy(&self) -> bool {
+        self.pending != Pending::Idle
+    }
+
+    fn read(&mut self, before: Option<String>) -> Operation {
+        self.pending = Pending::Read;
         self.before = before;
-        self.send(Operation::Read {
+        Operation::Read {
             before: self.before.clone(),
+            sub: self.sub.clone(),
+        }
+    }
+
+    fn post(&mut self, idem: [u8; 16]) -> Option<Operation> {
+        if self.busy() {
+            return None;
+        }
+        self.pending = Pending::Send;
+        self.refused = false;
+        Some(Operation::Send {
+            text: self.draft.clone(),
+            idem,
+            reply: self.reply.clone(),
             sub: self.sub.clone(),
         })
     }
+
+    fn update(&mut self, event: Event) -> Option<Operation> {
+        match event {
+            // A follow can already be on the wire when a send supersedes it.
+            Event::Page(page) if self.pending != Pending::Send => {
+                self.pending = Pending::Idle;
+                let follow = Operation::Follow {
+                    cursor: page.cursor.clone(),
+                    before: self.before.clone(),
+                    sub: self.sub.clone(),
+                };
+                self.page = Some(page);
+                Some(follow)
+            }
+            Event::Sent if matches!(self.pending, Pending::Send | Pending::RecoverSend) => {
+                self.reply = None;
+                self.draft.clear();
+                self.refused = false;
+                if self.pending == Pending::RecoverSend {
+                    self.pending = Pending::Read;
+                    None
+                } else {
+                    Some(self.read(None))
+                }
+            }
+            Event::Refused => {
+                self.refused = true;
+                let sending = self.pending == Pending::Send;
+                if sending || self.before.is_some() || self.sub.is_some() {
+                    self.sub = None;
+                    let read = self.read(None);
+                    if sending {
+                        self.pending = Pending::RecoverSend;
+                    }
+                    Some(read)
+                } else {
+                    // Do not retry a refused latest-page read indefinitely.
+                    self.pending = Pending::Idle;
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
+#[cfg(target_arch = "wasm32")]
 /// In-memory page state. The signing key never enters egui or a network frame.
 #[wasm_bindgen]
 pub struct Client {
@@ -49,6 +134,7 @@ pub struct Client {
     runner: eframe::WebRunner,
 }
 
+#[cfg(target_arch = "wasm32")]
 impl Default for Client {
     fn default() -> Self {
         Self {
@@ -59,10 +145,12 @@ impl Default for Client {
         }
     }
 }
+#[cfg(target_arch = "wasm32")]
 fn failed() -> JsValue {
     JsValue::from_str("Browser session unavailable")
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Client {
     /// Create a fresh sign-in screen.
@@ -149,29 +237,12 @@ impl Client {
             Event::Status(status) => {
                 v.clear();
                 v.status = Some(status);
-                v.read(None).ok_or_else(failed)?;
+                let read = v.read(None);
+                v.send(read).ok_or_else(failed)?;
             }
-            Event::Page(page) if v.status.is_some() => {
-                v.send(Operation::Follow {
-                    cursor: page.cursor.clone(),
-                    before: v.before.clone(),
-                    sub: v.sub.clone(),
-                })
-                .ok_or_else(failed)?;
-                v.page = Some(page);
-            }
-            Event::Sent => {
-                v.pending = false;
-                v.reply = None;
-                v.draft.clear();
-                v.read(None).ok_or_else(failed)?;
-            }
-            Event::Refused => {
-                v.refused = true;
-                v.pending = false;
-                if v.before.is_some() || v.sub.is_some() {
-                    v.sub = None;
-                    v.read(None).ok_or_else(failed)?;
+            event if v.status.is_some() => {
+                if let Some(op) = v.update(event) {
+                    v.send(op).ok_or_else(failed)?;
                 }
             }
             _ => return Err(failed()),
@@ -211,6 +282,7 @@ impl Client {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 impl View {
     fn clear(&mut self) {
         self.status = None;
@@ -219,7 +291,7 @@ impl View {
         self.sub = None;
         self.draft.clear();
         self.reply = None;
-        self.pending = false;
+        self.pending = Pending::Idle;
         self.refused = false;
         if let Some(ctx) = &self.ctx {
             ctx.memory_mut(|m| *m = Default::default());
@@ -227,3 +299,6 @@ impl View {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

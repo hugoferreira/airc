@@ -2,7 +2,7 @@
 use super::{Rc, RefCell, View};
 use airc_conversation::{Header, INSET, TEXT_LEFT, submit, text_width, usable_width};
 use airc_crypto::{Entropy, OsEntropy};
-use airc_web::{Chat, Operation};
+use airc_web::Chat;
 use eframe::egui::{self, Color32, FontId, Frame, Panel, RichText, Ui, pos2, vec2};
 
 pub(super) struct Conversation(pub(super) Rc<RefCell<View>>);
@@ -82,6 +82,7 @@ fn row(ui: &mut Ui, chat: &Chat, own: bool, writer: bool) -> bool {
 }
 
 fn compose(ui: &mut Ui, v: &mut View) {
+    let ready = !v.busy();
     if v.refused {
         ui.colored_label(
             Color32::DARK_RED,
@@ -90,18 +91,21 @@ fn compose(ui: &mut Ui, v: &mut View) {
     }
     if let Some(id) = v.reply.clone() {
         ui.horizontal(|ui| {
-            if ui.small_button("Cancel reply").clicked() {
+            if ui
+                .add_enabled(ready, egui::Button::new("Cancel reply").small())
+                .clicked()
+            {
                 v.reply = None;
             }
             ui.label(format!("Reply to {}", id.get(..17).unwrap_or(&id)));
         });
     }
     let id = ui.scope_id().with("draft");
-    let enter = submit(ui, id, !v.pending, false);
+    let enter = submit(ui, id, ready, false);
     let mut send = false;
     ui.horizontal(|ui| {
         ui.add_enabled(
-            !v.pending,
+            ready,
             egui::TextEdit::multiline(&mut v.draft)
                 .id(id)
                 .return_key(egui::KeyboardShortcut::new(
@@ -112,7 +116,7 @@ fn compose(ui: &mut Ui, v: &mut View) {
                 .desired_width((ui.available_width() - 92.).max(50.))
                 .desired_rows(2),
         );
-        let enabled = !v.pending && !v.draft.trim().is_empty() && v.draft.len() <= 16 * 1024;
+        let enabled = ready && !v.draft.trim().is_empty() && v.draft.len() <= 16 * 1024;
         let button = egui::Button::new(RichText::new("Send").color(Color32::WHITE))
             .fill(ACCENT)
             .min_size(vec2(72., 36.));
@@ -120,15 +124,10 @@ fn compose(ui: &mut Ui, v: &mut View) {
     });
     if send {
         let mut idem = [0; 16];
-        v.pending = OsEntropy.fill(&mut idem).is_ok()
-            && v.send(Operation::Send {
-                text: v.draft.clone(),
-                idem,
-                reply: v.reply.clone(),
-                sub: v.sub.clone(),
-            })
-            .is_some();
-        v.refused = !v.pending;
+        if OsEntropy.fill(&mut idem).is_err() || v.post(idem).and_then(|op| v.send(op)).is_none() {
+            v.pending = super::Pending::Idle;
+            v.refused = true;
+        }
         ui.memory_mut(|m| m.request_focus(id));
     }
 }
@@ -156,15 +155,24 @@ impl eframe::App for Conversation {
             let mut reply = None;
             let mut navigate = None;
             let older = v.before.is_some();
+            let ready = !v.busy();
             egui::ScrollArea::vertical()
                 .stick_to_bottom(!older)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        if page.more && ui.button("Earlier messages").clicked() {
+                        if page.more
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Earlier messages"))
+                                .clicked()
+                        {
                             navigate = Some(page.messages.first().map(|m| m.id.clone()));
                         }
-                        if older && ui.button("Back to latest").clicked() {
+                        if older
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Back to latest"))
+                                .clicked()
+                        {
                             navigate = Some(None);
                         }
                     });
@@ -182,7 +190,12 @@ impl eframe::App for Conversation {
                     for chat in &page.messages {
                         if ui
                             .push_id(&chat.id, |ui| {
-                                row(ui, chat, chat.author == status.identity, status.writer)
+                                row(
+                                    ui,
+                                    chat,
+                                    chat.author == status.identity,
+                                    status.writer && ready,
+                                )
                             })
                             .inner
                         {
@@ -191,7 +204,13 @@ impl eframe::App for Conversation {
                     }
                 });
             if let Some(before) = navigate {
-                let _ = v.read(before);
+                let previous = v.before.clone();
+                let read = v.read(before);
+                if v.send(read).is_none() {
+                    v.before = previous;
+                    v.pending = super::Pending::Idle;
+                    v.refused = true;
+                }
             }
             if reply.is_some() {
                 v.reply = reply;

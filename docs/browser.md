@@ -19,7 +19,8 @@ cargo build --locked -p airc-cli
 ```
 
 Serve only `web/index.html`, `web/app.js`, `web/app.css` and the generated
-`web/pkg/airc_browser.{js,wasm}` at the root of a dedicated HTTPS origin.
+`web/pkg/airc_browser.js` and `web/pkg/airc_browser_bg.wasm` at the root of
+a dedicated HTTPS origin.
 Use the `application/wasm` MIME type. Preserve the single Origin header
 on WebSocket upgrades to `/airc/v1`. Terminate TLS on the daemon host,
 forward to the loopback listener and keep the trusted local API private.
@@ -55,7 +56,9 @@ bar before pasting. Choose **Sign in with token**. A writer can send with
 Enter, insert a newline with Shift+Enter and reply to visible messages.
 The browser shows the main conversation. It displays escaped text and
 omits attachments, direct messages and control entries. Use **Earlier
-messages** and **Back to latest** to page through chat.
+messages** and **Back to latest** to page through chat. If the message used
+to open an earlier page is retracted, the browser returns to the latest
+page. A refused reply keeps the draft and refreshes live chat.
 
 To allow anyone who reaches the offer to read new chat, run
 

@@ -80,10 +80,17 @@ impl Limits {
 // A failed accept belongs to this attempt. Dropping the listener task
 // would also drop its JoinSet and abort every authenticated tab.
 async fn accept_with_retry<T, F: Future<Output = std::io::Result<T>>>(
+    clients: &mut JoinSet<()>,
     mut accept: impl FnMut() -> F,
 ) -> T {
     loop {
-        match accept().await {
+        let result = tokio::select! {
+            biased;
+            Some(_) = clients.join_next(), if !clients.is_empty() => continue,
+            result = accept() => result,
+        };
+        // A completed session cannot cancel the delay after a failed accept.
+        match result {
             Ok(client) => return client,
             Err(error) => {
                 tracing::warn!(%error, "browser accept failed, retrying");
@@ -120,22 +127,26 @@ pub(in crate::server) async fn start(
         });
         let mut clients = JoinSet::new();
         loop {
-            tokio::select! {
-                biased;
-                Some(_) = clients.join_next(), if !clients.is_empty()=>{},
-                (stream, _) = accept_with_retry(|| listener.accept()) => {
-                    let Ok(slot)=pending.clone().try_acquire_owned() else {continue};
-                    let shared=shared.clone();
-                    let origin=origin.clone();
-                    let limits=limits.clone();
-                    clients.spawn(async move{
-                        let deadline=Instant::now()+AUTH;
-                        let Ok(Some((mut socket,id,_active)))=timeout_at(deadline,authenticate(stream,&shared,&origin,&limits,deadline)).await else {return};
-                        drop(slot);
-                        serve(&mut socket,&shared,id).await;
-                    });
-                }
-            }
+            let (stream, _) = accept_with_retry(&mut clients, || listener.accept()).await;
+            let Ok(slot) = pending.clone().try_acquire_owned() else {
+                continue;
+            };
+            let shared = shared.clone();
+            let origin = origin.clone();
+            let limits = limits.clone();
+            clients.spawn(async move {
+                let deadline = Instant::now() + AUTH;
+                let Ok(Some((mut socket, id, _active))) = timeout_at(
+                    deadline,
+                    authenticate(stream, &shared, &origin, &limits, deadline),
+                )
+                .await
+                else {
+                    return;
+                };
+                drop(slot);
+                serve(&mut socket, &shared, id).await;
+            });
         }
     })))
 }
@@ -327,9 +338,9 @@ async fn serve(ws: &mut Socket, shared: &Shared, id: LoginId) -> Option<()> {
                 cursor,
                 before,
                 sub,
-            } => {
-                let page = shared.core().page(&id, before.as_deref(), sub.as_deref())?;
-                if page.cursor == cursor {
+            } => match shared.core().page(&id, before.as_deref(), sub.as_deref()) {
+                None => Event::Refused,
+                Some(page) if page.cursor == cursor => {
                     follow = Some(Operation::Follow {
                         cursor,
                         before,
@@ -337,8 +348,8 @@ async fn serve(ws: &mut Socket, shared: &Shared, id: LoginId) -> Option<()> {
                     });
                     continue;
                 }
-                Event::Page(page)
-            }
+                Some(page) => Event::Page(page),
+            },
             Operation::Send {
                 text,
                 idem,
@@ -362,7 +373,11 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let client = TcpStream::connect(address).await.unwrap();
         let mut abort = true;
-        let (_, peer) = accept_with_retry(|| {
+        let mut clients = JoinSet::new();
+        // On this single-thread runtime the client finishes during the delay.
+        clients.spawn(async {});
+        let start = Instant::now();
+        let (_, peer) = accept_with_retry(&mut clients, || {
             let fail = std::mem::take(&mut abort);
             let listener = &listener;
             async move {
@@ -373,6 +388,8 @@ mod tests {
             }
         })
         .await;
+        assert!(start.elapsed() >= Duration::from_millis(250));
+        assert!(clients.is_empty());
         assert_eq!(peer, client.local_addr().unwrap());
     }
 

@@ -56,7 +56,7 @@ async function run() {
             tab.on("websocket",ws=>{
                 ws.on("framereceived",({payload})=>{
                     const status = JSON.parse(String(payload)).v1.status;
-                    if (status?.guest) admissions.set(tab,status);
+                    if (status?.guest && !admissions.has(tab)) admissions.set(tab,status);
                 });
                 for(const direction of ["framesent","framereceived"]) ws.on(direction,({payload})=>inspect(payload));
             });

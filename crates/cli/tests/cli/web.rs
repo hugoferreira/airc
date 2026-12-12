@@ -206,6 +206,80 @@ fn browser_writer_and_guest_use_distinct_epochs_and_fixed_deadlines() {
 }
 
 #[test]
+fn browser_retracted_anchor_and_reply_keep_the_session_live() {
+    let mut issuer = Party::new("web-retractions");
+    let port = start(&mut issuer);
+    let group = text(
+        &issuer.json(&["channel", "create", "retractions"]),
+        "channel",
+    );
+    let helper = text(&issuer.json(&["sub", "create", &group]), "identity");
+    let registration = issuer.json(&["web", "issue", &helper, "--origin", ORIGIN]);
+    let (mut writer, _) = Browser::open(port);
+    let token = Token::parse(&text(&registration, "token")).unwrap();
+    let login = Op::Login { id: token.id };
+    writer.authenticate(Some(token), login);
+
+    for i in 0..51 {
+        issuer.json(&["message", "send", &group, &format!("line {i}")]);
+    }
+    let latest = writer.page();
+    assert!(latest.more);
+    assert_eq!(latest.messages.len(), 50);
+    let anchor = &latest.messages[0].id;
+    writer.send(Op::Read {
+        before: Some(anchor.clone()),
+        sub: None,
+    });
+    let Event::Page(older) = writer.next() else {
+        panic!("expected the earlier page")
+    };
+    assert_eq!(older.messages.len(), 1);
+    assert_eq!(older.messages[0].text, "line 0");
+    writer.send(Op::Follow {
+        cursor: older.cursor,
+        before: Some(anchor.clone()),
+        sub: None,
+    });
+    // Status confirms the follow was processed without cancelling it.
+    writer.send(Op::Status {});
+    assert!(matches!(writer.next(), Event::Status(_)));
+    issuer.json(&["message", "retract", &group, anchor]);
+    assert!(matches!(writer.next(), Event::Refused));
+
+    let page = writer.page();
+    assert!(!page.more);
+    assert_eq!(page.messages.len(), 50);
+    let target = &page.messages.last().unwrap().id;
+    writer.send(Op::Follow {
+        cursor: page.cursor,
+        before: None,
+        sub: None,
+    });
+    issuer.json(&["message", "retract", &group, target]);
+    assert!(matches!(writer.next(), Event::Page(_)));
+    writer.send(Op::Send {
+        text: "draft".into(),
+        idem: [17; 16],
+        reply: Some(target.clone()),
+        sub: None,
+    });
+    assert!(matches!(writer.next(), Event::Refused));
+    let refreshed = writer.page();
+    assert_eq!(refreshed.messages.len(), 49);
+    writer.send(Op::Follow {
+        cursor: refreshed.cursor,
+        before: None,
+        sub: None,
+    });
+    issuer.json(&["message", "send", &group, "still live"]);
+    let Event::Page(update) = writer.next() else {
+        panic!("expected live chat")
+    };
+    assert_eq!(update.messages.last().unwrap().text, "still live");
+}
+
+#[test]
 fn browser_idle_tabs_expire_together_and_a_proof_does_not_cross_connections() {
     let mut issuer = Party::new("web-expiry");
     let port = start(&mut issuer);
