@@ -46,6 +46,11 @@ Feature: An independent private identity for an introduction
     And both participants trust Alice for this request and exchange their chosen contacts
     Then installing the contact leaves the unrelated journal untouched
 
+  Scenario: No journal was installed before expiry
+    When Charlie prepares the private identity Cedar
+    And both participants trust Alice for this request and exchange their chosen contacts
+    Then expiry prevents the first installation even after clock reversal
+
   Scenario: The chosen contacts can start their own direct channel
     When Charlie prepares the private identity Cedar
     And both participants trust Alice for this request and exchange their chosen contacts

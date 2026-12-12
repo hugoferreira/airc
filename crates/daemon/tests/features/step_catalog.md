@@ -403,6 +403,7 @@ A wait also reads back the ordinary message before it checks the pending request
 | Then | `the private identity root stays empty` | [Private identity](../introduction.rs) |
 | When | `both participants trust Alice for this request and exchange their chosen contacts` | [Private identity](../introduction.rs) |
 | When | `Charlie restarts without the request selector and recovers the private handoff` | [Private identity](../introduction.rs) |
+| Then | `expiry prevents the first installation even after clock reversal` | [Private identity](../introduction.rs) |
 | Then | `installing the contact leaves the unrelated journal untouched` | [Private identity](../introduction.rs) |
 | When | `Cedar starts and stops before anyone retrieves the peer contact` | [Private identity](../introduction.rs) |
 | Then | `Bob and Cedar exchange direct messages over loopback and recover them after restart` | [Private identity](../introduction.rs) |

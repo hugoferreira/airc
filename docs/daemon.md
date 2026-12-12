@@ -346,7 +346,10 @@ starts this workflow yet.
 Once both recipients have consented and exchanged contacts, the
 installer writes the verified peer contact into the private identity's
 first journal before starting its daemon. It checks the stored contact
-on retry and refuses to replace an existing journal.
+on retry and refuses to replace an existing journal. After expiry the
+installer can recover the directory of an existing installation. It
+authenticates the contact with the reserved private identity and checks
+the original deadline. It cannot install a new journal or resume delivery.
 
 Use `airc contact introduced` on that private daemon to read the contact.
 The local operation `contact_introduced` takes no arguments and returns

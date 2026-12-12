@@ -224,21 +224,47 @@ pub fn provision_private_identity(
     }
 }
 
+enum Handoff {
+    Delivered(Box<Contact>),
+    InstalledOnly { expires_ms: u64 },
+}
+
 fn verified_handoff(
     journal: &mut Journal,
     primary: &mut Node,
     actor: &PublicKey,
     selector: &[u8; 48],
     now_ms: u64,
-) -> Result<(Box<PrivateIdentity>, Contact), ProvisionError> {
+) -> Result<(Box<PrivateIdentity>, Handoff), ProvisionError> {
     let row = journal
         .private(selector)?
         .ok_or(ProvisionError::Unavailable)?;
     let request = primary.recover_introduction_request(actor, selector, &row)?;
-    let ResponseStatus::PrivateIdentity(saved) =
-        journal.respond_to_introduction(primary, &request, Response::PrivateIdentity, now_ms)??
-    else {
-        return Err(ProvisionError::Unavailable);
+    let saved = match journal.respond_to_introduction(
+        primary,
+        &request,
+        Response::PrivateIdentity,
+        now_ms,
+    )?? {
+        ResponseStatus::PrivateIdentity(saved) => saved,
+        ResponseStatus::Expired => {
+            let ResponseStatus::PrivateIdentity(saved) = journal.respond_to_introduction(
+                primary,
+                &request,
+                Response::ExpiredPrivateIdentity,
+                now_ms,
+            )??
+            else {
+                return Err(ProvisionError::Unavailable);
+            };
+            return Ok((
+                saved,
+                Handoff::InstalledOnly {
+                    expires_ms: request.request().expires_ms,
+                },
+            ));
+        }
+        _ => return Err(ProvisionError::Unavailable),
     };
     let ResponseStatus::Received { identity, peer } =
         journal.respond_to_introduction(primary, &request, Response::RecoverContact, now_ms)??
@@ -248,8 +274,9 @@ fn verified_handoff(
     if identity != saved.identity {
         return Err(ProvisionError::Identity);
     }
-    Ok((saved, *peer))
+    Ok((saved, Handoff::Delivered(peer)))
 }
+
 /// Install the authenticated contact before the private daemon's first start.
 /// A retry verifies a previous install without modifying the existing journal
 /// or returning a provisional signing node. Run on a blocking worker.
@@ -262,31 +289,42 @@ pub fn install_private_handoff(
     passphrase: &SecretString,
     now_ms: u64,
 ) -> Result<Paths, ProvisionError> {
-    let (saved, peer) = verified_handoff(journal, primary, actor, selector, now_ms)?;
+    let (saved, handoff) = verified_handoff(journal, primary, actor, selector, now_ms)?;
     check_path(root, true)?;
     let paths = directory(root, saved.directory)?;
     check_path(&paths.dir, true)?;
     let lock = crate::local::claim_stopped_daemon(&paths).map_err(io_at(&paths.dir))?;
     let target = paths.journal();
-    let installed = target.try_exists().map_err(io_at(&target))?;
-    if installed {
+    let to_install = if target.try_exists().map_err(io_at(&target))? {
         check_path(&target, false)?;
+        None
     } else {
+        let Handoff::Delivered(peer) = &handoff else {
+            return Err(ProvisionError::Unavailable);
+        };
         check_pending(&paths)?;
         check_blank_profile(&paths)?;
-    }
+        Some(peer)
+    };
     let mut private = PrivateParticipant::load_pinned(paths, lock, &saved, passphrase, now_ms)?;
     let key = private.node.private_contact_selector(&saved.identity)?;
-    if !installed {
+    if let Some(peer) = to_install {
         let row = private
             .node
-            .seal_private_contact(&saved.identity, &peer, now_ms)?;
+            .seal_private_contact(&saved.identity, peer, now_ms)?;
         publish_journal(root, &target, &key, &row)?;
     }
     let row = airc_store::read_private(&target, &key)
         .map_err(airc_state::Error::from)?
         .ok_or(ProvisionError::Identity)?;
-    if private.node.open_private_contact(&saved.identity, &row)? != peer {
+    let contact = private.node.open_private_contact(&saved.identity, &row)?;
+    // Expiry erased the primary's copy. Only the reserved private
+    // identity can authenticate its one installed contact slot.
+    let matches = match handoff {
+        Handoff::Delivered(peer) => contact == *peer,
+        Handoff::InstalledOnly { expires_ms } => contact.route.not_after_ms == expires_ms,
+    };
+    if !matches {
         return Err(ProvisionError::Identity);
     }
     // Also retry the directory flush if publication succeeded but it failed.

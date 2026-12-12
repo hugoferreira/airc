@@ -512,7 +512,8 @@ fn handoff(s: &mut Scenario) {
         panic!("expected one discovered request");
     };
     let selector = request.journal_key();
-    let mut install = || {
+    let deadline = request.request().expires_ms;
+    let install = |primary: &mut Party, at| {
         install_private_handoff(
             &mut primary.journal,
             &mut primary.node,
@@ -520,10 +521,10 @@ fn handoff(s: &mut Scenario) {
             &selector,
             &s.root,
             &passphrase(),
-            now_ms(),
+            at,
         )
     };
-    let cedar = install().unwrap();
+    let cedar = install(&mut primary, deadline - 1).unwrap();
     assert_eq!(
         Keys::public(&cedar).unwrap().identity,
         s.to_cedar.as_ref().unwrap().route.identity
@@ -543,7 +544,7 @@ fn handoff(s: &mut Scenario) {
     }
     // Simulate a lost acknowledgement. Read back the existing journal,
     // never issuing another provisional signer or replacing the bytes.
-    assert_eq!(install().unwrap().dir, cedar.dir);
+    assert_eq!(install(&mut primary, deadline - 1).unwrap().dir, cedar.dir);
     assert_eq!(fs::read(cedar.journal()).unwrap(), image);
     let row = primary.journal.private(&selector).unwrap().unwrap();
     let request = primary
@@ -561,7 +562,39 @@ fn handoff(s: &mut Scenario) {
         ),
         Err(ProvisionError::Identity)
     ));
+    drop(primary);
+    let mut primary = Party::open(s.paths("charlie"));
+    assert_eq!(install(&mut primary, deadline).unwrap().dir, cedar.dir);
+    assert_eq!(fs::read(cedar.journal()).unwrap(), image);
+    assert!(matches!(
+        primary.respond(&request, Response::RecoverContact),
+        Status::Expired
+    ));
+    assert_eq!(install(&mut primary, deadline - 1).unwrap().dir, cedar.dir);
+    assert_eq!(fs::read(cedar.journal()).unwrap(), image);
     s.handoff = Some(cedar);
+}
+
+#[then("expiry prevents the first installation even after clock reversal")]
+fn expired_install(s: &mut Scenario) {
+    let t = s.trial.as_mut().unwrap();
+    let paths = s.private.take().unwrap().paths().clone();
+    let deadline = t.first.request().expires_ms;
+    for at in [deadline, deadline - 1] {
+        assert!(matches!(
+            install_private_handoff(
+                &mut t.charlie.journal,
+                &mut t.charlie.node,
+                &t.charlie.key,
+                &t.first.journal_key(),
+                &s.root,
+                &passphrase(),
+                at
+            ),
+            Err(ProvisionError::Unavailable)
+        ));
+        assert!(!paths.journal().exists());
+    }
 }
 
 #[then("installing the contact leaves the unrelated journal untouched")]
@@ -570,19 +603,21 @@ fn refused_install(s: &mut Scenario) {
     let paths = s.private.take().unwrap().paths().clone();
     drop(Journal::open(&paths).unwrap());
     let image = fs::read(paths.journal()).unwrap();
-    assert!(matches!(
-        install_private_handoff(
-            &mut t.charlie.journal,
-            &mut t.charlie.node,
-            &t.charlie.key,
-            &t.first.journal_key(),
-            &s.root,
-            &passphrase(),
-            now_ms()
-        ),
-        Err(ProvisionError::Identity)
-    ));
-    assert_eq!(fs::read(paths.journal()).unwrap(), image);
+    for at in [now_ms(), t.first.request().expires_ms] {
+        assert!(matches!(
+            install_private_handoff(
+                &mut t.charlie.journal,
+                &mut t.charlie.node,
+                &t.charlie.key,
+                &t.first.journal_key(),
+                &s.root,
+                &passphrase(),
+                at
+            ),
+            Err(ProvisionError::Identity)
+        ));
+        assert_eq!(fs::read(paths.journal()).unwrap(), image);
+    }
 }
 
 #[when("Cedar starts and stops before anyone retrieves the peer contact")]

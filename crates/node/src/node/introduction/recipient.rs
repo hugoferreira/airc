@@ -109,6 +109,9 @@ pub enum Response<'a> {
     ResumeDecision,
     /// Look up the local identity reserved for this request, if any.
     PrivateIdentity,
+    /// Locate a previously installed journal after expiry. Returns only
+    /// the local reservation, never a decision or contact.
+    ExpiredPrivateIdentity,
     /// Pin an independent identity before asking for permission or consent.
     PreparePrivate {
         /// Opaque local directory identifier.
@@ -357,7 +360,14 @@ impl Node {
             held.state,
             State::Declined(_) | State::Withdrawing(_) | State::Acknowledged { .. }
         );
-        let status = if !terminal
+        let status = if matches!(held.state, State::Expired)
+            && held.private.is_some()
+            && matches!(action, Response::ExpiredPrivateIdentity)
+        {
+            // Expiry must already be durable. Apply the normal identity,
+            // signing hold and block checks without reopening delivery.
+            self.respond(handle, &mut held, Response::PrivateIdentity, now_ms)?
+        } else if !terminal
             && (now_ms >= handle.request.expires_ms || matches!(held.state, State::Expired))
         {
             held.state = State::Expired;
