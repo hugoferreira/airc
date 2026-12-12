@@ -2,7 +2,7 @@ use airc_api::api::{MessageKind, ProfileCard, Request, TimelinePage};
 
 use super::{Fixture, Screen};
 use crate::commands::Command;
-use crate::daemon::{Anchor, Stream};
+use crate::daemon::{Anchor, PAGE_SIZE, Stream};
 
 #[test]
 fn view_task_lands_on_the_request_for_the_clicked_update() {
@@ -92,6 +92,79 @@ fn view_task_lands_on_the_request_for_the_clicked_update() {
             .iter()
             .any(|(text, _)| text == "Request to reveal")
     );
+}
+
+#[test]
+fn mark_read_reaches_past_an_entire_page_of_ignored_chat() {
+    let fixture = Fixture::new(3);
+    let paths = fixture.state("reader");
+    let guest = fixture.state("writer");
+    let ignored_paths = fixture.state("ignored");
+    let reader = fixture.start(&paths);
+    let writer = fixture.start(&guest);
+    let ignored = fixture.start(&ignored_paths);
+    let channel = reader.create("Filtered");
+    reader.share(&writer, &channel);
+    reader.share(&ignored, &channel);
+    let identity = ignored
+        .call_as::<airc_api::api::Status>(&Request::Status)
+        .unwrap()
+        .identity;
+    reader
+        .call(&Request::IgnoreSet {
+            scope: airc_api::api::IgnoreScope::Identity {
+                identity,
+                channel: Some(channel.clone()),
+            },
+            active: true,
+        })
+        .unwrap();
+    let message = writer.send(&channel, "Still unread", &[]);
+    let latest = Request::MessageTimeline {
+        channel: channel.clone(),
+        sub: None,
+        before: None,
+        after: None,
+        limit: Some(PAGE_SIZE),
+        include_ignored: false,
+    };
+    reader.until(&latest, "ordinary message received", |timeline| {
+        timeline["page"]["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .is_some_and(|item| item["id"] == message)
+    });
+    let timeline: TimelinePage = reader.call_as(&latest).unwrap();
+    let position = timeline.page.items.last().unwrap().position;
+    for _ in 0..PAGE_SIZE {
+        ignored.send(&channel, "Hidden", &[]);
+    }
+    reader.until(&latest, "full page of ignored chat", |timeline| {
+        timeline["page"]["omitted"] == PAGE_SIZE
+    });
+
+    let mut screen = Screen::new(&paths);
+    screen.until("Message #Filtered");
+    screen.chat.history(Anchor::After(position));
+    screen.wait_for("ignored chat in history", |screen| {
+        (screen.chat.app.timeline.page.as_ref()?.omitted == PAGE_SIZE).then_some(())
+    });
+    assert!(!screen.chat.command_enabled(Command::MarkRead));
+
+    screen.chat.history(Anchor::Latest);
+    assert!(!screen.chat.command_enabled(Command::MarkRead));
+    screen.wait_for("latest page reloaded", |screen| {
+        let app = &screen.chat.app;
+        (app.timeline.page.as_ref()?.items.is_empty() && app.channel()?.unread == 1).then_some(())
+    });
+    assert!(screen.chat.command_enabled(Command::MarkRead));
+    screen.click("Message #Filtered");
+    screen.input("/read ");
+    screen.key(egui::Key::Enter, egui::Modifiers::NONE);
+    screen.wait_for("stream marked read", |screen| {
+        (screen.chat.app.channel()?.unread == 0).then_some(())
+    });
+    assert!(!screen.chat.app.include_ignored);
 }
 
 #[test]
