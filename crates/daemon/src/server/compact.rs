@@ -1167,6 +1167,40 @@ mod tests {
     }
 
     #[test]
+    fn retiring_a_closed_group_preserves_each_invitation_deadline() {
+        let group = ChannelId::Group(Hybrid.hash(&[b"group"]));
+        let closed = |channel: &ChannelId| channel == &group;
+        let mut state = State::default();
+        let invitations = [
+            (KeyFingerprint::from_bytes([1; 48]), 10_000),
+            (KeyFingerprint::from_bytes([2; 48]), 300_000),
+        ];
+        for (verifier, expires_ms) in invitations {
+            state.issued.insert(
+                verifier,
+                Issued {
+                    expires_ms,
+                    peer_auth: KeyFingerprint::of("test peer key", &[]),
+                    authority: Authority::Invite {
+                        channel: group.clone(),
+                        writer: true,
+                        full_history: true,
+                        remaining: 2,
+                        redeemed: BTreeMap::new(),
+                    },
+                },
+            );
+        }
+
+        state.retire_closed(closed, 1_000);
+
+        assert!(!state.has_closed_residue(closed));
+        for (verifier, expires_ms) in invitations {
+            assert_eq!(state.issued[&verifier].expires_ms, expires_ms);
+        }
+    }
+
+    #[test]
     fn an_issued_capability_requires_the_current_key_before_its_deadline() {
         let mut entropy = SeededEntropy::new(b"issued compact capability");
         let (_, issuing_key) = Hybrid.sig_keygen(&mut entropy).unwrap();
