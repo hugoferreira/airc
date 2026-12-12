@@ -173,10 +173,11 @@ impl Shared {
         for (id, seat) in orphaned {
             let closed = core.node.require_lifecycle_writable(&seat.group).is_err();
             if !closed {
-                let Ok(members) = core.node.members(&seat.group) else {
+                // An untracked group cannot prove that the guest is gone.
+                if !core.node.tracks(&seat.group) {
                     continue;
-                };
-                if members.contains_key(&seat.helper) {
+                }
+                if core.node.has_member(&seat.group, &seat.helper) {
                     if seat.issuer != self.main
                         || core
                             .node
@@ -186,6 +187,10 @@ impl Shared {
                         continue;
                     }
                     core.signing_due = true;
+                    // The outer flush has already recorded its batch. Keep the
+                    // seat charged and persist this removal before attempting
+                    // fallible key cleanup or allowing outbound delivery.
+                    self.commit_web(core)?;
                     if core.node.has_member(&seat.group, &seat.helper) {
                         continue;
                     }
@@ -193,7 +198,7 @@ impl Shared {
             }
             let token = text::identity(&seat.helper);
             if let Err(error) = core.store.remove(&self.paths, |s| s == token) {
-                tracing::warn!(%error,"guest key removal pending");
+                tracing::warn!(name: "web_key_removal_pending", %error, "guest key removal pending");
                 continue;
             }
             core.node.remove_identity(&seat.helper);

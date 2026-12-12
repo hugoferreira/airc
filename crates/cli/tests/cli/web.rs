@@ -276,6 +276,99 @@ async fn guest_crash_daemon() {
     panic!("missing crash boundary");
 }
 
+fn start_crash_daemon(issuer: &mut Party, event: &str) -> u16 {
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "--ignored",
+            "--nocapture",
+            "--exact",
+            "cases::web::guest_crash_daemon",
+        ])
+        .env("AIRC_WEB_STATE", &issuer.dir)
+        .env("AIRC_WEB_PORT", port.to_string())
+        .env("AIRC_WEB_CRASH", event);
+    issuer.start_daemon_command(child);
+    port
+}
+
+#[test]
+fn browser_withdrawal_is_durable_before_failed_key_cleanup() {
+    use airc_proto::{AclOp, Body, Envelope};
+    use std::fs;
+
+    let mut issuer = Party::new("web-cleanup");
+    let port = start_crash_daemon(&mut issuer, "web_key_removal_pending");
+    let group = text(
+        &issuer.json(&["channel", "create", "cleanup", "--max-subs", "8"]),
+        "channel",
+    );
+    let offer = [
+        "web",
+        "offer",
+        &group,
+        "--origin",
+        ORIGIN,
+        "--allow-anonymous",
+    ];
+    issuer.json(&offer);
+    let (mut guest, offers) = Browser::open(port);
+    let (token, status) = guest.authenticate(None, Op::Guest { id: offers[0].id });
+
+    // Make atomic replacement fail, then stop at the failure before another flush.
+    let paths = airc_state::Paths::at(&issuer.dir);
+    let saved = issuer.dir.join("saved-subs.json");
+    fs::rename(paths.subs(), &saved).unwrap();
+    fs::create_dir(paths.subs()).unwrap();
+    let _ = issuer.run(&["web", "withdraw", &group]);
+    assert_eq!(
+        issuer.daemon_exit().code(),
+        Some(crate::common::crash::STOPPED)
+    );
+    fs::remove_dir(paths.subs()).unwrap();
+    fs::rename(saved, paths.subs()).unwrap();
+
+    let removals = || {
+        let (_journal, contents) = airc_daemon::state::Journal::open(&paths).unwrap();
+        let registry = airc_crypto::Registry::default();
+        contents
+            .records
+            .iter()
+            .filter_map(airc_node::Stored::envelope)
+            .map(|signed| Envelope::open(signed, &registry).unwrap())
+            .filter(|opened| {
+                matches!(&opened.envelope.body, Body::Acl(AclOp::Revoke { subject, .. })
+                if airc_api::text::identity(subject) == status.identity)
+            })
+            .map(|opened| opened.id)
+            .collect::<Vec<_>>()
+    };
+    let signed = removals();
+    assert_eq!(signed.len(), 1, "removal must precede helper file cleanup");
+    let port = start(&mut issuer);
+    assert_eq!(issuer.json(&["sub", "list"])["subs"], serde_json::json!([]));
+    let (mut old, offers) = Browser::open(port);
+    assert!(offers.is_empty());
+    old.send(Op::Login { id: token.id });
+    let Event::Challenge(c) = old.next() else {
+        panic!()
+    };
+    old.send(Op::Proof {
+        key: None,
+        signature: token.prove(ORIGIN, &c).unwrap(),
+    });
+    old.closed();
+    issuer.json(&offer);
+    fill_offer(&issuer, port, 0);
+    issuer.stop();
+    assert_eq!(removals(), signed, "retry must not sign another removal");
+}
+
 #[test]
 fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
     for event in [
@@ -285,23 +378,7 @@ fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
         "web_grant_committed",
     ] {
         let mut issuer = Party::new("guest-recovery");
-        let port = TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child
-            .args([
-                "--ignored",
-                "--nocapture",
-                "--exact",
-                "cases::web::guest_crash_daemon",
-            ])
-            .env("AIRC_WEB_STATE", &issuer.dir)
-            .env("AIRC_WEB_PORT", port.to_string())
-            .env("AIRC_WEB_CRASH", event);
-        issuer.start_daemon_command(child);
+        let port = start_crash_daemon(&mut issuer, event);
         let group = text(
             &issuer.json(&["channel", "create", "guest-recovery", "--max-subs", "8"]),
             "channel",
