@@ -492,8 +492,20 @@ receipt acknowledgement before ordinary archived history transfers.
 The Node scenarios exercise authentication, former holders, durable
 backfill acknowledgement and checkpoint promotion. The Runtime journal
 test reopens a keyless mailbox and verifies that it delivers the deletion
-with the owner offline in the in-memory transport. A sponsored reconnect
-through the real transport remains to be checked.
+with the owner offline in the in-memory transport.
+
+The [sponsored mailbox process test](../../crates/cli/tests/cli/mailbox.rs)
+passed on loopback with required peer authentication. The writer
+registered the mailbox and went offline. After local purge the owner
+reconnected to the mailbox at its configured storage ceiling and saw
+a proof receipt without a signed deletion claim. The mailbox removed
+the test message ciphertext from its database and WAL and retained the
+tombstone with no purge pending. With the owner offline, the writer
+could still read the message until the mailbox restarted. The writer
+then selected the same deletion proof, completed local purge and refused
+reads. The test leaves disk space available for journal writes.
+Run `cargo test --locked -p airc-cli --test cli sponsored_mailbox_at_its_ceiling`
+to repeat it.
 
 [Lifecycle exchange scenarios](../../crates/node/tests/features/sim/lifecycle/exchange.feature) ·
 [Runtime journal](../../crates/runtime/src/journal.rs)

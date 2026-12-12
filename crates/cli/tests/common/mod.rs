@@ -481,3 +481,41 @@ pub fn invite_writer(owner: &Party, guest: &Party, channel: &str) {
         })
     });
 }
+
+/// Approve a deletion offline, restart the specified daemon and return the selected proof digest.
+pub fn delete_group_using(
+    owner: &mut Party,
+    group: &str,
+    owner_build: &Path,
+    options: &[&str],
+) -> String {
+    let draft = owner.dir.join("delete.json");
+    let proof = owner.dir.join("delete.proof");
+    let draft = draft.to_str().unwrap();
+    let proof = proof.to_str().unwrap();
+    owner.json(&["channel", "delete", group, "--out", draft]);
+    owner.stop();
+    owner.json(&[
+        "channel",
+        "lifecycle-approve",
+        "delete",
+        "--draft",
+        draft,
+        "--confirm",
+        group,
+        "--complete",
+        "--to",
+        proof,
+    ]);
+    owner.start_daemon_using(owner_build, options);
+    let applied = owner.json(&[
+        "channel",
+        "delete",
+        group,
+        "--proof",
+        proof,
+        "--confirm",
+        group,
+    ]);
+    text(&applied["status"], "proof")
+}
