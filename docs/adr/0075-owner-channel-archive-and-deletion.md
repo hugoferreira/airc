@@ -710,6 +710,21 @@ The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
 generic temporary file containing old desktop settings stays outside
 both running and stopped snapshots.
 
+The [mixed-version process test](../../crates/cli/tests/cli/versions.rs)
+passed on loopback with the daemon from `87bd1637` as the member and
+then as the owner. That build supports deletion and proof receipts.
+In both pairings the member received the exact deletion, reported
+local purge complete and refused reads. The owner listed only a receipt.
+Each peer reopened the proof offline on the current build. After
+reconnection the owner listed a fresh receipt and a signed application
+claim for the same member endpoint. This check does not cover a daemon
+that predates lifecycle proofs.
+
+To repeat, set `AIRC_TEST_BEFORE_CLAIMS` to the absolute path of the
+`airc` executable built from `87bd1637` in a separate Cargo target
+directory. From the current Git checkout, run
+`cargo test --locked -p airc-cli --test cli deletion_across_claim_versions -- --ignored`.
+
 Verify these cases before release.
 
 - In the node simulation, accept a creating owner's proof for a group
