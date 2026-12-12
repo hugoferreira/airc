@@ -48,11 +48,16 @@ async function run() {
         const inspect = value => {
             exposed ||= String(value).includes("web:v1.") || String(value).includes("epoch_key");
         };
+        const admissions = new WeakMap();
         async function openTab() {
             const tab = await context.newPage();
             tab.on("pageerror",()=>{errors++;});
             tab.on("console",m=>inspect(m.text()));
             tab.on("websocket",ws=>{
+                ws.on("framereceived",({payload})=>{
+                    const status = JSON.parse(String(payload)).v1.status;
+                    if (status?.guest) admissions.set(tab,status);
+                });
                 for(const direction of ["framesent","framereceived"]) ws.on(direction,({payload})=>inspect(payload));
             });
             await tab.goto(origin);
@@ -125,8 +130,11 @@ async function run() {
         assert.ok(copied?.startsWith("web:v1.") && copied.length===71);
         await login(second,copied);
         await second.locator("#access").filter({hasText:"Guest reader"}).waitFor();
-        const expiry = async tab => (await tab.textContent("#expires")).split(" · ")[0];
-        assert.equal(await expiry(second),await expiry(page));
+        const original = admissions.get(page);
+        const resumed = admissions.get(second);
+        assert.ok(original?.identity && Number.isSafeInteger(original.expires_ms));
+        assert.equal(resumed.identity,original.identity);
+        assert.equal(resumed.expires_ms,original.expires_ms);
         assert.equal(await page.getAttribute("#access","title"),await second.getAttribute("#access","title"));
         cli("web","withdraw",group);
         await page.locator("#signin").waitFor();

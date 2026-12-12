@@ -301,7 +301,7 @@ fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
             .env("AIRC_WEB_CRASH", event);
         issuer.start_daemon_command(child);
         let group = text(
-            &issuer.json(&["channel", "create", "guest-recovery"]),
+            &issuer.json(&["channel", "create", "guest-recovery", "--max-subs", "8"]),
             "channel",
         );
         issuer.json(&[
@@ -357,6 +357,7 @@ fn browser_restart_discards_staging_and_recovers_only_a_committed_guest() {
         } else {
             reconnect.closed();
         }
+        fill_offer(&issuer, port, usize::from(committed));
         issuer.json(&["web", "withdraw", &group]);
         issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
     }
@@ -380,20 +381,7 @@ fn browser_capacity_survives_turnover_and_restart() {
     ];
     for _ in 0..2 {
         issuer.json(&offer);
-        for _ in 0..4 {
-            let (mut guest, offers) = Browser::open(port);
-            guest.authenticate(None, Op::Guest { id: offers[0].id });
-            guest.send(Op::Logout {});
-            guest.closed();
-        }
-        assert_eq!(
-            issuer.json(&["sub", "list"])["subs"]
-                .as_array()
-                .unwrap()
-                .len(),
-            4
-        );
-        expect_full(port);
+        fill_offer(&issuer, port, 0);
         issuer.json(&["web", "withdraw", &group]);
         issuer.until(&["sub", "list"], |r| r["subs"] == serde_json::json!([]));
         issuer.stop();
@@ -402,6 +390,23 @@ fn browser_capacity_survives_turnover_and_restart() {
     issuer.json(&offer);
     expect_full(port);
     assert_eq!(issuer.json(&["sub", "list"])["subs"], serde_json::json!([]));
+}
+
+fn fill_offer(issuer: &Party, port: u16, occupied: usize) {
+    for _ in occupied..4 {
+        let (mut guest, offers) = Browser::open(port);
+        guest.authenticate(None, Op::Guest { id: offers[0].id });
+        guest.send(Op::Logout {});
+        guest.closed();
+    }
+    assert_eq!(
+        issuer.json(&["sub", "list"])["subs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    expect_full(port);
 }
 
 fn expect_full(port: u16) {

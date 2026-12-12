@@ -180,6 +180,38 @@ mod tests {
     }
 
     #[test]
+    fn v1_statements_match_the_wire_bytes() {
+        let mut challenge = Challenge {
+            id: std::array::from_fn(|i| i as u8),
+            nonce: [255; 32],
+            guest: None,
+        };
+        let origin = "https://chat.example:8443";
+        let key = "AQ-_";
+        let login = concat!(
+            "airc/web-login/v1\0",
+            r#"[1,"https://chat.example:8443","login",[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"#,
+            "[255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,",
+            "255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255]]",
+        );
+        assert_eq!(challenge.statement(origin, key), login.as_bytes());
+        challenge.guest = Some(Offer {
+            id: [5; 16],
+            revision: [6; 16],
+            group: "group".into(),
+        });
+        let guest = concat!(
+            "airc/web-login/v1\0",
+            r#"[1,"https://chat.example:8443","guest-register",[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"#,
+            "[255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,",
+            "255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255],",
+            "[5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5],[6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6],",
+            r#""group","AQ-_"]"#,
+        );
+        assert_eq!(challenge.statement(origin, key), guest.as_bytes());
+    }
+
+    #[test]
     fn proofs_bind_every_field_and_the_purpose() {
         let token = Token::parse(&format!("web:v1.{}", "A".repeat(64))).unwrap();
         let key = token.public().unwrap();
