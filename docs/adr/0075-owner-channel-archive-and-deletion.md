@@ -736,6 +736,22 @@ The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
 generic temporary file containing old desktop settings stays outside
 both running and stopped snapshots.
 
+The [CLI backup test](../../crates/cli/tests/cli/runtime.rs) starts
+backup and deletion in separate processes against one running daemon.
+The test holds the desktop settings lock throughout the race. Both
+orders occurred on loopback. A backup admitted first restored the open
+group. When deletion committed first, backup returned a retryable
+`history_purge_pending` error. Running and stopped backups both refused
+to create the destination while cleanup was pending.
+
+After the writer released the lock and the daemon restarted, the retry
+succeeded. The test checks the journal tombstone, saved messages and
+desktop countdowns before opening the copy. The restored daemon reports
+the same deletion proof, refuses reads of the deleted group and retains
+unrelated history. Repeat with
+`cargo test --locked -p airc-cli --test cli backup_racing_deletion`.
+The scheduler determines which command reaches the daemon first.
+
 The [mixed-version process test](../../crates/cli/tests/cli/versions.rs)
 passed on loopback with the daemon from `87bd1637` as the member and
 then as the owner. That build supports deletion and proof receipts.
@@ -778,9 +794,7 @@ Verify these cases before release.
   Inject failure before and after committing the tombstone and during purge,
   restart, and verify suppression and eventual removal of representative
   channel data from the live journal, WAL, checkpoint, and managed files.
-  Exercise a full mailbox and concurrent backup and deletion from separate
-  processes. Check both running and stopped backup admission while purge
-  is pending.
+  Exercise a full mailbox.
 - In CLI, MCP, and desktop, exercise the same authority and lifecycle state
   across the surfaces, including offline-owner submission, the desktop
   confirmation, archived history navigation, terminal wait results, and

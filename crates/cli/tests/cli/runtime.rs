@@ -488,3 +488,118 @@ fn a_backup_of_a_running_daemon_restores_entries_reminders_and_history_keys() {
     );
     assert_eq!(restored.chats(&channel), ["Kept in the archive"]);
 }
+
+#[test]
+fn backup_racing_deletion_cannot_copy_a_partly_purged_group() {
+    use crate::common::{approve_deletion, submit_deletion, succeeded};
+    use std::sync::Barrier;
+
+    let mut owner = Party::new("backup-delete");
+    owner.start();
+    let group = text(&owner.json(&["channel", "create", "Retiring"]), "channel");
+    let live = text(&owner.json(&["channel", "create", "Keeping"]), "channel");
+    for (channel, body) in [(&group, "Before deletion"), (&live, "Unrelated")] {
+        let id = text(&owner.json(&["message", "send", channel, body]), "id");
+        owner.json(&["message", "save", channel, &id]);
+    }
+    let proof = approve_deletion(&mut owner, &group);
+    let desktop = json!({
+        "version": airc_state::settings::desktop::VERSION,
+        "countdowns": [
+            {"at_ms": 60000, "channel": group, "text": "Retiring countdown"},
+            {"at_ms": 60001, "channel": live, "text": "Keeping countdown"}
+        ]
+    });
+    fs::write(owner.dir.join("gui.yaml"), desktop.to_string()).unwrap();
+    owner.start();
+    let lock = airc_state::upgrade::lock(&owner.dir.join("gui.yaml.lock")).unwrap();
+
+    // A desktop writer alone permits backup. After deletion the same
+    // writer holds purge pending until both commands have returned.
+    let before = Party::uninitialized("backup-before");
+    owner.json(&["daemon", "backup", "--to", before.dir.to_str().unwrap()]);
+    assert_snapshot(&before, &group, &live, false);
+
+    let mut racing = Party::uninitialized("backup-racing");
+    let backup = ["daemon", "backup", "--to", racing.dir.to_str().unwrap()];
+    let start = Barrier::new(2);
+    let (answer, digest) = std::thread::scope(|scope| {
+        let copy = scope.spawn(|| {
+            start.wait();
+            owner.raw(&backup)
+        });
+        start.wait();
+        let digest = submit_deletion(&owner, &group, &proof);
+        (copy.join().unwrap(), digest)
+    });
+    let lifecycle = ["channel", "lifecycle", &group];
+    assert_eq!(owner.json(&lifecycle)["purge"], "pending");
+    let mut restored = Party::uninitialized("backup-retry");
+    let retry = ["daemon", "backup", "--to", restored.dir.to_str().unwrap()];
+    assert_purge_refusal(owner.raw(&retry), &restored);
+    owner.stop();
+    assert_purge_refusal(owner.raw(&retry), &restored);
+
+    if answer.1 == 0 {
+        assert_eq!(
+            succeeded(answer, backup)["dir"],
+            racing.dir.to_str().unwrap()
+        );
+        assert_snapshot(&racing, &group, &live, false);
+        racing.start();
+        assert_eq!(racing.json(&lifecycle)["state"], "open");
+        assert_eq!(racing.chats(&group), ["Before deletion"]);
+        assert_eq!(racing.chats(&live), ["Unrelated"]);
+        racing.stop();
+    } else {
+        assert_purge_refusal(answer, &racing);
+    }
+
+    drop(lock);
+    owner.start();
+    owner.until(&lifecycle, |s| s["purge"] == "complete");
+    owner.json(&retry);
+    owner.stop();
+    assert_snapshot(&restored, &group, &live, true);
+    restored.start();
+    let status = restored.json(&lifecycle);
+    assert_eq!(status["state"], "deleted");
+    assert_eq!(status["proof"], digest);
+    assert_eq!(status["purge"], "complete");
+    assert_eq!(
+        restored.error(&["message", "read", &group]),
+        ("deleted_channel".into(), 1)
+    );
+    assert_eq!(restored.chats(&live), ["Unrelated"]);
+}
+
+fn assert_purge_refusal((value, exit): (serde_json::Value, i32), destination: &Party) {
+    assert_eq!(exit, 1, "{value}");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["code"], "history_purge_pending");
+    assert_eq!(value["error"]["retryable"], true);
+    assert!(!destination.dir.try_exists().unwrap());
+}
+
+// Check the journal, saved messages and desktop settings before startup
+// can repair an inconsistent copy.
+fn assert_snapshot(copy: &Party, group: &str, live: &str, deleted: bool) {
+    let paths = airc_state::Paths::at(&copy.dir);
+    let (tombstones, pending) = airc_daemon::state::Journal::inspect_history_purge(&paths).unwrap();
+    assert!(!pending);
+    assert_eq!(
+        tombstones.contains(&airc_api::text::parse_channel(group).unwrap()),
+        deleted
+    );
+    let saved = airc_daemon::state::Saved::load(&paths).unwrap();
+    assert_eq!(saved.later.len(), 1);
+    let messages = saved.later.values().next().unwrap();
+    assert_eq!(
+        messages.get(group).map(|items| items.len()),
+        (!deleted).then_some(1)
+    );
+    assert_eq!(messages[live].len(), 1);
+    let desktop = fs::read_to_string(paths.gui_settings()).unwrap();
+    assert_eq!(desktop.contains("Retiring countdown"), !deleted);
+    assert!(desktop.contains("Keeping countdown"));
+}
