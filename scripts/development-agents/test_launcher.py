@@ -5,12 +5,14 @@ import os
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import deploy
 import launch
+import participant
 import runtime
 import source
 import workspace
@@ -35,6 +37,38 @@ class LauncherTest(unittest.TestCase):
             owner="owner",
             identity="agent",
         )
+
+    def test_agent_names_are_stable_and_skip_taken_names(self):
+        name = participant.agent_name("new agent", [])
+        self.assertEqual(name, participant.agent_name("new agent", ["Hugo"]))
+        adjective, thinker = name.split()
+        self.assertIn(adjective, participant.ADJECTIVES)
+        self.assertIn(thinker, participant.THINKERS)
+        self.assertNotEqual(name, participant.agent_name("new agent", [name.upper()]))
+        with (
+            patch("participant.ADJECTIVES", ["Jolly"]),
+            patch("participant.THINKERS", ["Gödel"]),
+        ):
+            self.assertEqual(participant.agent_name("new agent", []), "Jolly Gödel")
+            with self.assertRaisesRegex(RuntimeError, "in use"):
+                participant.agent_name("new agent", ["JOLLY GÖDEL"])
+
+    def test_existing_card_is_preserved(self):
+        self.state.update(helper=True, fixture=True, owner_dir=str(self.root))
+        card = {
+            "identity": self.state["identity"],
+            "owner": self.state["owner"],
+            "kind": "agent",
+            "kind_verified": True,
+            "display_name": "A custom name",
+        }
+        with (
+            patch("participant.membership", return_value=True),
+            patch("participant.owner", side_effect=[{"cards": [card]}, card]) as owner,
+        ):
+            participant.ensure_card(self.state)
+        self.assertEqual(self.state["display_name"], card["display_name"])
+        self.assertEqual([c.args[2] for c in owner.call_args_list], ["list", "show"])
 
     def test_record_roundtrip_and_version(self):
         runtime.save(self.root, self.state)
@@ -143,6 +177,35 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("read-only", command)
         self.assertEqual(command[command.index("--disable") + 1], "apps")
         self.assertIn('web_search="disabled"', command)
+
+    def test_noninteractive_task_reporting_uses_only_named_tools(self):
+        reporting = {"send", "read", "ack", "progress", "result", "react"}
+        for sandbox in ("read-only", "workspace-write"):
+            command = launch.host_command({**self.state, "sandbox": sandbox})
+            overrides = [command[i + 1] for i, arg in enumerate(command) if arg == "-c"]
+            config = tomllib.loads("\n".join(overrides))
+            self.assertEqual(
+                config["mcp_servers"],
+                {"airc": {"tools": {tool: {"approval_mode": "approve"} for tool in reporting}}},
+            )
+            self.assertNotIn("approval_policy", config)
+            self.assertEqual(command[-1], "-")
+        claude = launch.host_command({**self.state, "host": "claude"})
+        allowed = claude[claude.index("--allowedTools") + 1].split(",")
+        reads = {
+            "status",
+            "channels",
+            "members",
+            "cards",
+            "channel_guide",
+            "inbox",
+            "tasks",
+            "fetch_message",
+            "timeline",
+            "thread",
+            "activity",
+        }
+        self.assertCountEqual(allowed, [f"mcp__airc__{name}" for name in reporting | reads])
 
     def test_workspace_has_its_own_commands(self):
         self.state["sandbox"] = "workspace-write"

@@ -42,7 +42,11 @@ def check(state):
     print(probe(state, task), flush=True)
     wait_for(
         lambda: any(
-            t["task"] == task and t["state"] == "succeeded" and t["progress"]
+            t["task"] == task
+            and t["state"] == "succeeded"
+            and t["progress"]
+            and t["ended_by"]["refers_to"] == task
+            and t["ended_by"]["author"] == state["identity"]
             for t in owner(state, "task", "list", c)["tasks"]
         )
     )
@@ -54,7 +58,17 @@ def check(state):
             for m in owner(state, "message", "history", c, "--sub", sub)["items"]
         )
     )
-    print("Main task and sub-channel report received", flush=True)
+    wait_for(
+        lambda: any(
+            reaction["emoji"] == "👀"
+            and not reaction["mine"]
+            and state["identity"] in reaction["reactors"]
+            for item in owner(state, "message", "thread", c, task)["activity"]
+            if item["message"] == task
+            for reaction in item["reactions"]
+        )
+    )
+    print("Main task, reaction and sub-channel report received", flush=True)
 
 
 def trial(state, path):
@@ -83,6 +97,8 @@ def rehearse(base, directory):
             pairs.append(s)
             trial(s, path)
         first, second = pairs
+        require(first["display_name"] != second["display_name"], "Duplicate agent names")
+        original = owner(first, "card", "show", first["channel"], first["identity"])
         owner(first, "subchannel", "rename", first["channel"], first["stream"], "renamed")
         wait_for(
             lambda: any(
@@ -93,6 +109,10 @@ def rehearse(base, directory):
         check(first)
         stop(first)
         start_node(first)
+        require(
+            owner(first, "card", "show", first["channel"], first["identity"]) == original,
+            "Restart replaced the agent card",
+        )
         start_dev(first)
         require(dev(first, "cat", "example") == "sample", "Lost dirty checkout")
         print(probe(first), flush=True)
