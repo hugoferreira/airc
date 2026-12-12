@@ -2,9 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use airc_crypto::Digest;
+use airc_crypto::{Digest, PublicKey};
 use airc_net::PeerId;
-use airc_proto::lifecycle::{LifecycleExchange, LifecycleProof, LifecycleProofRef};
+use airc_proto::lifecycle::{
+    DeletionClaim, LifecycleAction, LifecycleExchange, LifecycleProof, LifecycleProofRef,
+};
 use airc_proto::{ChannelId, limits};
 
 use super::Node;
@@ -44,11 +46,27 @@ struct Pull {
     requested_ms: u64,
 }
 
+type Reports = BTreeMap<(PeerId, ChannelId), (Digest, u64)>;
+
+fn reporting_peers<'a>(
+    reports: &'a Reports,
+    proof: &'a LifecycleProofRef,
+    now_ms: u64,
+) -> impl Iterator<Item = &'a PeerId> {
+    reports
+        .iter()
+        .filter_map(move |((peer, channel), (digest, expires))| {
+            (channel == &proof.channel && digest == &proof.digest && now_ms < *expires)
+                .then_some(peer)
+        })
+}
+
 #[derive(Default)]
 pub(super) struct Transfers {
     pulls: BTreeMap<PeerId, Pull>,
     answered: BTreeMap<PeerId, RateWindow>,
-    known: BTreeMap<(PeerId, ChannelId), (Digest, u64)>,
+    known: Reports,
+    applied: Reports,
     // Evidence ready for the driver's commit-before-apply path.
     received: BTreeMap<ChannelId, Vec<u8>>,
     recent: VecDeque<(LifecycleProofRef, u64)>,
@@ -68,6 +86,7 @@ impl Transfers {
         });
         self.recent.retain(|(_, expires)| now_ms < *expires);
         self.answered.retain(|_, window| !window.ended(now_ms));
+        self.applied.retain(|_, (_, expires)| now_ms < *expires);
         self.known.retain(|_, (_, expires)| now_ms < *expires);
         self.invitation_issuers.retain(|_, expiry| *expiry > now_ms);
         self.invitees.retain(|_, expiry| *expiry > now_ms);
@@ -89,12 +108,112 @@ impl Node {
         proof: &'a LifecycleProofRef,
         now_ms: u64,
     ) -> impl Iterator<Item = &'a PeerId> {
-        self.lifecycle_transfers.known.iter().filter_map(
-            move |((peer, channel), (digest, expires))| {
-                (channel == &proof.channel && digest == &proof.digest && now_ms < *expires)
-                    .then_some(peer)
-            },
-        )
+        reporting_peers(&self.lifecycle_transfers.known, proof, now_ms)
+    }
+
+    /// Endpoints with a verified, unexpired signed application claim for
+    /// this exact deletion. A claim cannot establish remote erasure.
+    pub fn deletion_claim_peers<'a>(
+        &'a self,
+        proof: &'a LifecycleProofRef,
+        now_ms: u64,
+    ) -> impl Iterator<Item = &'a PeerId> {
+        reporting_peers(&self.lifecycle_transfers.applied, proof, now_ms)
+    }
+
+    fn selected_deletion(&self, channel: &ChannelId) -> Option<&LifecycleProofRef> {
+        match self.lifecycle_status(channel).ok()?.selected? {
+            (LifecycleAction::Delete, proof) => Some(proof),
+            _ => None,
+        }
+    }
+
+    /// Signs once for the current and former holders on authenticated routes.
+    /// The driver must first complete journal and managed-state reclamation.
+    pub fn send_deletion_claim(
+        &mut self,
+        channel: &ChannelId,
+        signer: &PublicKey,
+        peers: &BTreeSet<PeerId>,
+        now_ms: u64,
+    ) {
+        let Some(group) = self.purged_groups.get(channel) else {
+            return;
+        };
+        let Some(proof) = self.selected_deletion(channel) else {
+            return;
+        };
+        if !self.contacts.accepts_signing_key(signer) || !group.has_holder([signer]) {
+            return;
+        }
+        let Some(local) = self.locals.get(signer) else {
+            return;
+        };
+        let recipients: Vec<_> = peers
+            .iter()
+            .filter(|peer| {
+                group.has_holder(
+                    peer_signers(&self.peers, peer, now_ms)
+                        .filter(|key| self.contacts.accepts_signing_key(key)),
+                )
+            })
+            .collect();
+        if recipients.is_empty() {
+            return;
+        }
+        let claim = DeletionClaim {
+            proof: proof.clone(),
+            signer: signer.clone(),
+            transport: self.transport,
+            endpoint: self.peer.0.clone(),
+            issued_ms: now_ms,
+        };
+        if let Ok(bytes) = claim.sign(&local.secret, &self.registry) {
+            for peer in recipients {
+                self.send_bytes(peer, bytes.clone());
+            }
+        }
+    }
+
+    pub(super) fn receive_deletion_claim(&mut self, peer: &PeerId, bytes: &[u8], now_ms: u64) {
+        if self.mailbox || peer_signers(&self.peers, peer, now_ms).next().is_none() {
+            return;
+        }
+        let Ok(claim) = DeletionClaim::from_bytes(bytes, &self.registry) else {
+            return;
+        };
+        let channel = &claim.proof.channel;
+        let expires = claim.issued_ms.saturating_add(PULL_TIMEOUT_MS);
+        if claim.transport != self.transport
+            || claim.endpoint != peer.0
+            || claim.issued_ms > now_ms
+            || now_ms >= expires
+            || self.selected_deletion(channel) != Some(&claim.proof)
+            || !self.contacts.accepts_signing_key(&claim.signer)
+            || !peer_signers(&self.peers, peer, now_ms).any(|key| key == &claim.signer)
+        {
+            return;
+        }
+        // Another binding on the endpoint cannot authorize this signer.
+        if !self
+            .purged_groups
+            .get(channel)
+            .is_some_and(|group| group.has_holder([&claim.signer]))
+            && !self
+                .retired_channels
+                .get_mut(channel)
+                .is_some_and(|group| group.lifecycle_member([&claim.signer]))
+        {
+            return;
+        }
+        let reports = &mut self.lifecycle_transfers.applied;
+        let key = (peer.clone(), claim.proof.channel);
+        if reports
+            .get(&key)
+            .is_none_or(|(digest, until)| *digest != claim.proof.digest || *until < expires)
+        {
+            reports.insert(key, (claim.proof.digest, expires));
+        }
     }
 
     /// Takes the next downloaded proof or pending archive whose history changed.

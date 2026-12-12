@@ -343,6 +343,15 @@ fn submission_out(
     })
 }
 
+impl Core {
+    /// Both the journal and the managed state must have completed cleanup.
+    pub(super) fn deletion_reclaimed(&self, channel: &ChannelId) -> bool {
+        !self.node.has_retired_history()
+            && !self.journal.history_purge_pending()
+            && self.reclaimed_history.contains(channel)
+    }
+}
+
 fn lifecycle_out(core: &Core, channel: &ChannelId) -> Result<api::ChannelLifecycle, api::Error> {
     let status = core.node.lifecycle_status(channel).map_err(node_error)?;
     let state = match status.selected.map(|(action, _)| action) {
@@ -354,14 +363,12 @@ fn lifecycle_out(core: &Core, channel: &ChannelId) -> Result<api::ChannelLifecyc
     };
     let purge = if state != api::ChannelLifecycleState::Deleted {
         api::LifecyclePurge::None
-    } else if core.node.has_retired_history()
-        || core.journal.history_purge_pending()
-        || !core.reclaimed_history.contains(channel)
-    {
-        api::LifecyclePurge::Pending
-    } else {
+    } else if core.deletion_reclaimed(channel) {
         api::LifecyclePurge::Complete
+    } else {
+        api::LifecyclePurge::Pending
     };
+    let at = now();
     Ok(api::ChannelLifecycle {
         channel: text::channel(channel),
         state,
@@ -371,7 +378,13 @@ fn lifecycle_out(core: &Core, channel: &ChannelId) -> Result<api::ChannelLifecyc
             .map(|(_, proof)| text::hex(&proof.digest.bytes)),
         proof_peers: status.selected.map_or_else(Vec::new, |(_, proof)| {
             core.node
-                .lifecycle_proof_peers(proof, now())
+                .lifecycle_proof_peers(proof, at)
+                .map(text::peer)
+                .collect()
+        }),
+        deletion_claim_peers: status.selected.map_or_else(Vec::new, |(_, proof)| {
+            core.node
+                .deletion_claim_peers(proof, at)
                 .map(text::peer)
                 .collect()
         }),

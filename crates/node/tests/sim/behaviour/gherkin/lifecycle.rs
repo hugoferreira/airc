@@ -974,3 +974,63 @@ fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: Strin
     assert_eq!(reports(now), expected == "a");
     assert!(!reports(now + 60_000));
 }
+
+#[when(regex = r"^(\w+) completes local purge and sends a deletion claim to (\w+)$")]
+fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let peer = c.participants[&receiver].0.clone();
+    let node = c.world.node(&c.participants[&actor].0);
+    node.purge_retired_history();
+    node.send_deletion_claim(&c.id, &c.participants[&actor].1, &[peer].into(), now);
+}
+
+#[then(regex = r"^(\w+) has (a|no) deletion claim from (\w+)$")]
+fn deletion_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&actor].0);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let claims = |at| {
+        node.deletion_claim_peers(proof, at)
+            .any(|peer| peer == &c.participants[&sender].0)
+    };
+    assert_eq!(claims(now), expected == "a");
+    assert!(!claims(now + 60_000));
+}
+
+#[when(
+    regex = r"^(\w+) sends (\w+) a signed deletion claim (for another proof|for another endpoint|from the future|that has expired)$"
+)]
+fn unrelated_claim(s: &mut Scenario, actor: String, receiver: String, change: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let from = c.participants[&actor].0.clone();
+    let to = c.participants[&receiver].0.clone();
+    let node = c.world.node(&to);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let (secret, signer) = key(&actor);
+    let mut claim = airc_proto::lifecycle::DeletionClaim {
+        proof: proof.clone(),
+        signer,
+        transport: airc_proto::TransportKind::InMemory,
+        endpoint: from.0.clone(),
+        issued_ms: now,
+    };
+    match change.as_str() {
+        "for another proof" => {
+            claim.proof = airc_proto::lifecycle::LifecycleProofRef::new(
+                c.id.clone(),
+                b"different proof",
+                node.registry(),
+            )
+            .unwrap()
+        }
+        "for another endpoint" => claim.endpoint.clone_from(&to.0),
+        "from the future" => claim.issued_ms += 1,
+        "that has expired" => claim.issued_ms -= 60_000,
+        _ => unreachable!(),
+    }
+    let bytes = claim.sign(&secret, node.registry()).unwrap();
+    node.handle(&airc_net::Datagram { from, to, bytes }, now);
+}

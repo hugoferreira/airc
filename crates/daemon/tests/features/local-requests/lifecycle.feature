@@ -78,9 +78,12 @@ Feature: Local submission of signed channel lifecycle decisions
       Then the restored daemon holds the signed deletion and refuses group reads
       When the member restores the older backup offline
       Then the member can read the message and the countdown remains
-      When the member reconnects to the restored owner
+      When the member reconnects to the restored owner with desktop cleanup blocked
       Then the restored daemon holds the signed deletion and refuses group reads
-      And the journal and managed state finish local purge
+      And the owner sees the member's proof receipt alone
+      When the member releases the desktop settings lock
+      Then the journal and managed state finish local purge
       And the member's countdown is gone
+      And the owner sees the member's proof receipt and signed deletion claim
       When the lifecycle daemon restarts
       Then the restored daemon holds the signed deletion and refuses group reads

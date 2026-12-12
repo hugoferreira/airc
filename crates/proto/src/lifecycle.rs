@@ -17,7 +17,7 @@ mod proof;
 mod transfer;
 
 pub use archive::{ArchiveBoundary, ArchiveStructuralRange};
-pub use exchange::{LifecycleExchange, LifecycleProofRef};
+pub use exchange::{DeletionClaim, LifecycleExchange, LifecycleProofRef};
 pub use proof::{LifecycleDraft, LifecycleEvidence, LifecycleProof};
 pub use transfer::{LifecycleSeatTransfer, SeatTransferStatement};
 

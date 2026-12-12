@@ -126,6 +126,9 @@ remains a separate step.
 | Keyword | Step or matcher | Binding |
 |---|---|---|
 | Then | `^(\w+) has (a\|no) report from (\w+) for the selected proof$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L964) |
+| Then | `^(\w+) has (a\|no) deletion claim from (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L988) |
+| When | `^(\w+) completes local purge and sends a deletion claim to (\w+)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L978) |
+| When | `^(\w+) sends (\w+) a signed deletion claim (for another proof\|for another endpoint\|from the future\|that has expired)$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L1002) |
 | When | `^(\w+) records received lifecycle evidence$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L377) |
 | When | `^(\w+) prepares receipt of "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L499) |
 | When | `the prepared receipt is replayed after commit` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L513) |

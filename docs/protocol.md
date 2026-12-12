@@ -872,6 +872,24 @@ carries deletions and archives with signed structural ranges.
 [ADR 0075](adr/0075-owner-channel-archive-and-deletion.md) ·
 [Frame codec](../crates/proto/src/lifecycle/exchange.rs)
 
+### Signed deletion claims
+
+A separate frame starts with `00 41 49 52 43 09 01` and carries a canonical
+`Signed<DeletionClaim>` under `airc/deletion-claim/v1`. The entire frame
+is at most 16 KiB. The signature covers the group and exact proof digest,
+signing identity, transport, endpoint and issue time in Unix milliseconds.
+Existing peers can ignore the frame. The encoding and meaning of `Known`
+stay unchanged.
+
+After journal and managed-state reclamation, the daemon periodically
+signs with its primary holder identity and sends a claim on authenticated
+routes between current or former holders.
+The receiver requires a live transport binding for the signing holder
+on the sending endpoint and the same selected deletion proof. A claim
+from the future or at least one minute old is ignored. Replay cannot
+extend that minute. A claim grants no access and cannot change the
+decision or confirm erasure. Keyless mailboxes do not sign claims.
+
 ### Name advertisement frames
 
 A daemon with `advertise_name` sends its primary identity's

@@ -105,6 +105,10 @@ pub struct ChannelLifecycle {
     /// These are reports of receipt only. No peer erasure is established.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proof_peers: Vec<String>,
+    /// Endpoints with recent signed claims of applying this deletion.
+    /// A claim cannot establish erasure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deletion_claim_peers: Vec<String>,
     /// Digest of a separate archive proof waiting for enough history to select it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub awaiting_history: Option<String>,

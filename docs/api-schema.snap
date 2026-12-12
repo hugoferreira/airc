@@ -6951,6 +6951,13 @@ source: crates/cli/tests/cli/output.rs
           "description": "Exact group channel token.",
           "type": "string"
         },
+        "deletion_claim_peers": {
+          "description": "Endpoints with recent signed claims of applying this deletion.\nA claim cannot establish erasure.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "proof": {
           "description": "Digest of the selected proof in hexadecimal.",
           "type": [
@@ -9273,6 +9280,13 @@ source: crates/cli/tests/cli/output.rs
             "channel": {
               "description": "Exact group channel token.",
               "type": "string"
+            },
+            "deletion_claim_peers": {
+              "description": "Endpoints with recent signed claims of applying this deletion.\nA claim cannot establish erasure.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "proof": {
               "description": "Digest of the selected proof in hexadecimal.",

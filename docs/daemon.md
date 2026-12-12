@@ -1582,7 +1582,15 @@ the proof through one daemon connection. `--plain` prints the group token.
 `airc channel lifecycle` reports the durable decision and local purge.
 When available, `proof_peers` lists authenticated endpoints that reported
 holding that exact proof within the last minute. Reports expire on restart
-and can precede archive application. They cannot establish erasure.
+and can precede archive application.
+
+For a deletion, `deletion_claim_peers` separately lists endpoints whose
+signed claims of applying the selected proof verified within their
+one-minute lifetime. The daemon sends a claim after local purge completes.
+The lists are independent and omitted when empty. Older daemons can
+report receipt alone. Neither list establishes erasure or accounts for
+every copy. The daemon forgets both lists on restart.
+
 `channel_list` includes the selected `archive_proof` digest for archived groups. A stream read waiting for new entries
 returns `archived_channel` once it has no more entries to return from
 the selected boundary. A read of a deleted group returns

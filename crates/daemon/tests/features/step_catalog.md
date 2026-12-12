@@ -136,35 +136,37 @@ A wait also reads back the ordinary message before it checks the pending request
 
 | Keyword | Matcher | Binding |
 |---|---|---|
-| Given | `^the primary identity creates the lifecycle group (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L61) |
-| When | `^the primary identity prepares (an archive\|a deletion)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L68) |
-| Then | `the draft identifies the exact group and held boundary` | [Lifecycle requests](../local_requests/lifecycle.rs#L139) |
-| When | `the primary identity uploads and repeats the first proof part` | [Lifecycle requests](../local_requests/lifecycle.rs#L152) |
-| When | `the primary identity completes the proof upload` | [Lifecycle requests](../local_requests/lifecycle.rs#L164) |
-| Then | `^the local lifecycle reports (open\|archived\|deleted)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L182) |
-| When | `the lifecycle daemon restarts` | [Lifecycle requests](../local_requests/lifecycle.rs#L190) |
-| Then | `the journal and managed state finish local purge` | [Lifecycle requests](../local_requests/lifecycle.rs#L198) |
-| Then | `^group writes fail with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L215) |
-| When | `a helper attempts to submit the proof` | [Lifecycle requests](../local_requests/lifecycle.rs#L228) |
-| When | `^the primary identity submits the proof (with a different digest\|to a different group)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L242) |
-| Then | `^the lifecycle request fails with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L266) |
-| When | `the primary identity prepares a competing archive after another message` | [Lifecycle requests](../local_requests/lifecycle.rs#L271) |
-| When | `the primary identity switches to the competing proof` | [Lifecycle requests](../local_requests/lifecycle.rs#L287) |
-| Then | `^the upload reports the proof as (selected\|superseded)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L293) |
-| Given | `a helper has reader access to the group` | [Lifecycle requests](../local_requests/lifecycle.rs#L395) |
-| When | `the primary identity opens a sub-channel` | [Lifecycle requests](../local_requests/lifecycle.rs#L400) |
-| When | `clients wait for new messages in the group and sub-channel` | [Lifecycle requests](../local_requests/lifecycle.rs#L413) |
-| Then | `^the message waits end with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L440) |
-| Given | `the primary identity holds a group with a history gap` | [Lifecycle requests](../local_requests/lifecycle.rs#L304) |
-| When | `^the primary identity previews the group (and accepts\|without accepting) partial history$` | [Lifecycle requests](../local_requests/lifecycle.rs#L353) |
-| Then | `^the preview reports a gap and (includes\|withholds) the statement$` | [Lifecycle requests](../local_requests/lifecycle.rs#L369) |
-| Given | `a member backs up the group with a message and a countdown and goes offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L455) |
-| When | `the owner restores a backup taken after purge` | [Lifecycle requests](../local_requests/lifecycle.rs#L481) |
-| Then | `the restored daemon holds the signed deletion and refuses group reads` | [Lifecycle requests](../local_requests/lifecycle.rs#L491) |
-| When | `the member restores the older backup offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L507) |
-| Then | `the member can read the message and the countdown remains` | [Lifecycle requests](../local_requests/lifecycle.rs#L514) |
-| When | `the member reconnects to the restored owner` | [Lifecycle requests](../local_requests/lifecycle.rs#L528) |
-| Then | `the member's countdown is gone` | [Lifecycle requests](../local_requests/lifecycle.rs#L545) |
+| Given | `^the primary identity creates the lifecycle group (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L63) |
+| When | `^the primary identity prepares (an archive\|a deletion)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L70) |
+| Then | `the draft identifies the exact group and held boundary` | [Lifecycle requests](../local_requests/lifecycle.rs#L141) |
+| When | `the primary identity uploads and repeats the first proof part` | [Lifecycle requests](../local_requests/lifecycle.rs#L154) |
+| When | `the primary identity completes the proof upload` | [Lifecycle requests](../local_requests/lifecycle.rs#L166) |
+| Then | `^the local lifecycle reports (open\|archived\|deleted)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L184) |
+| When | `the lifecycle daemon restarts` | [Lifecycle requests](../local_requests/lifecycle.rs#L192) |
+| Then | `the journal and managed state finish local purge` | [Lifecycle requests](../local_requests/lifecycle.rs#L200) |
+| Then | `^group writes fail with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L217) |
+| When | `a helper attempts to submit the proof` | [Lifecycle requests](../local_requests/lifecycle.rs#L230) |
+| When | `^the primary identity submits the proof (with a different digest\|to a different group)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L244) |
+| Then | `^the lifecycle request fails with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L268) |
+| When | `the primary identity prepares a competing archive after another message` | [Lifecycle requests](../local_requests/lifecycle.rs#L273) |
+| When | `the primary identity switches to the competing proof` | [Lifecycle requests](../local_requests/lifecycle.rs#L289) |
+| Then | `^the upload reports the proof as (selected\|superseded)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L295) |
+| Given | `a helper has reader access to the group` | [Lifecycle requests](../local_requests/lifecycle.rs#L397) |
+| When | `the primary identity opens a sub-channel` | [Lifecycle requests](../local_requests/lifecycle.rs#L402) |
+| When | `clients wait for new messages in the group and sub-channel` | [Lifecycle requests](../local_requests/lifecycle.rs#L415) |
+| Then | `^the message waits end with (\w+)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L442) |
+| Given | `the primary identity holds a group with a history gap` | [Lifecycle requests](../local_requests/lifecycle.rs#L306) |
+| When | `^the primary identity previews the group (and accepts\|without accepting) partial history$` | [Lifecycle requests](../local_requests/lifecycle.rs#L355) |
+| Then | `^the preview reports a gap and (includes\|withholds) the statement$` | [Lifecycle requests](../local_requests/lifecycle.rs#L371) |
+| Given | `a member backs up the group with a message and a countdown and goes offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L457) |
+| When | `the owner restores a backup taken after purge` | [Lifecycle requests](../local_requests/lifecycle.rs#L483) |
+| Then | `the restored daemon holds the signed deletion and refuses group reads` | [Lifecycle requests](../local_requests/lifecycle.rs#L493) |
+| When | `the member restores the older backup offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L509) |
+| Then | `the member can read the message and the countdown remains` | [Lifecycle requests](../local_requests/lifecycle.rs#L516) |
+| When | `the member reconnects to the restored owner with desktop cleanup blocked` | [Lifecycle requests](../local_requests/lifecycle.rs#L530) |
+| Then | `^the owner sees the member's proof receipt (alone\|and signed deletion claim)$` | [Lifecycle requests](../local_requests/lifecycle.rs#L549) |
+| When | `the member releases the desktop settings lock` | [Lifecycle requests](../local_requests/lifecycle.rs#L581) |
+| Then | `the member's countdown is gone` | [Lifecycle requests](../local_requests/lifecycle.rs#L586) |
 
 ## Prepare and check signing journals
 
