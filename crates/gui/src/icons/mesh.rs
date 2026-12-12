@@ -102,12 +102,16 @@ mod tests {
     fn cached_controls_draw_the_same_triangles_as_the_design_paths() {
         let ctx = Context::default();
         let reference = Context::default();
-        for (scale, ink, x) in [
-            (1., TEXT, 24.),
-            (2., TEXT, 24.),
-            (2., MUTED, 24.),
-            (2., MUTED, 25.),
+        for (scale, ink, x, feathering) in [
+            (1., TEXT, 24., true),
+            (2., TEXT, 24., true),
+            (2., MUTED, 24., true),
+            (2., MUTED, 25., true),
+            (2., MUTED, 25., false),
         ] {
+            for context in [&ctx, &reference] {
+                context.tessellation_options_mut(|options| options.feathering = feathering);
+            }
             let tones = Duotone::on(ink, SURFACE);
             let center = pos2(x, 24.);
             let frame = |cached| {
@@ -145,12 +149,12 @@ mod tests {
                     })
                     .collect::<Vec<_>>()
             };
-            let first = meshes(&first);
+            let initial = meshes(&first);
             let hits = meshes(&second);
-            assert_eq!(first.len(), Icon::sheet().len());
-            assert_eq!(hits.len(), first.len());
-            assert!(first.iter().zip(&hits).all(|(a, b)| Arc::ptr_eq(a, b)));
-            let triangles = |out: egui::FullOutput| {
+            assert_eq!(initial.len(), Icon::sheet().len());
+            assert_eq!(hits.len(), initial.len());
+            assert!(initial.iter().zip(&hits).all(|(a, b)| Arc::ptr_eq(a, b)));
+            let triangles = |ctx: &Context, out: egui::FullOutput| {
                 ctx.tessellate(out.shapes, out.pixels_per_point)
                     .into_iter()
                     .map(|p| {
@@ -162,8 +166,8 @@ mod tests {
                     .collect::<Vec<_>>()
             };
             assert!(
-                triangles(second) == triangles(frame(false)),
-                "scale {scale}, ink {ink:?}, x {x}"
+                triangles(&ctx, first) == triangles(&reference, frame(false)),
+                "scale {scale}, ink {ink:?}, x {x}, feathering {feathering}"
             );
         }
     }
