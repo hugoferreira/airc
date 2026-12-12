@@ -70,6 +70,24 @@ fn online(s: &mut Scenario, actor: String) {
     );
 }
 
+#[when(regex = r"^(\w+) comes online at a new endpoint from the checkpoint$")]
+fn online_at_new_endpoint(s: &mut Scenario, actor: String) {
+    let previous = s.offline.remove(&actor).expect("actor already online");
+    let checkpoint = previous.checkpoint().unwrap();
+    let c = s.channel();
+    let (old, identity) = &c.participants[&actor];
+    let (peer, key) = c.world.add_device(&format!("{actor} replacement"), &actor);
+    assert_ne!(&peer, old);
+    assert_eq!(&key, identity);
+    let node = c.world.node(&peer);
+    node.restore_checkpoint(&checkpoint).unwrap();
+    node.restored();
+    if old == &c.admin.0 {
+        c.admin.0 = peer.clone();
+    }
+    c.participants.insert(actor, (peer, key));
+}
+
 #[when("the mailbox restarts from the checkpoint")]
 fn restart_mailbox(s: &mut Scenario) {
     let peer = s.mailbox.as_ref().unwrap();

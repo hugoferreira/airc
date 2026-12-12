@@ -494,6 +494,18 @@ backfill acknowledgement and checkpoint promotion. The Runtime journal
 test reopens a keyless mailbox and verifies that it delivers the deletion
 with the owner offline in the in-memory transport.
 
+In the [former member scenario](../../crates/node/tests/features/sim/lifecycle/exchange.feature),
+a reader saw a writer join and then lose membership. The writer was
+offline during revocation and deletion. With the creating owner offline,
+the reader purged history and restarted. The former writer restored a
+checkpoint at a new endpoint with the same identity and could still
+read the earlier message. After synchronization the writer selected
+the exact deletion from the reader and refused history access. The
+reader saw a receipt from the new endpoint and then a signed deletion
+claim after the writer purged history. This check uses simulated
+transport and node checkpoints.
+Run `cargo xtask scenario node former_endpoint` to repeat it.
+
 In five [partition scenarios](../../crates/node/tests/features/sim/lifecycle/partition.feature),
 a member and a keyless mailbox held different proofs when the owner
 went offline. When two portable archives competed, both holders chose

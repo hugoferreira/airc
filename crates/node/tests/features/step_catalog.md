@@ -32,6 +32,7 @@ remains a separate step.
 | When | `the older replica restarts with Hybrid support` | [Simulator](../sim/behaviour/gherkin/cutover.rs) |
 | When | `^(\w+) goes offline$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `^(\w+) comes online$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
+| When | `^(\w+) comes online at a new endpoint from the checkpoint$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `the mailbox restarts from the checkpoint` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `^(\w+) restarts from the (journal\|checkpoint)$` | [Simulator](../sim/behaviour/gherkin/delivery.rs) |
 | When | `the direct replicas synchronize` | [Simulator](../sim/behaviour/gherkin/direct_recovery.rs) |

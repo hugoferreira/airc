@@ -79,6 +79,48 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     Then the replica for Ben holds no selected lifecycle proof
     And the replica for Ben holds no pending archive
 
+  Rule: A former member can receive deletion at a new endpoint after a holder purges history
+
+    @former_endpoint
+    Scenario: A restarted member delivers the deletion while the creating owner is offline
+      Given Alice creates a channel
+      And Ben joins as a writer
+      And Cara joins as a reader
+      And Alice sends "Opening report"
+      And the replicas synchronize
+      Then Ben reads these messages: "Opening report"
+      And the replica for Cara shows Ben as a member
+      When Ben goes offline
+      And Alice revokes the access of Ben
+      And the replicas synchronize
+      Then the replica for Cara shows Ben as removed
+
+      Given the lifecycle statement deletes the group
+      When Alice approves the lifecycle statement as the creating owner
+      And the parties package the portable lifecycle proof as "deletion"
+      And Alice prepares receipt of "deletion"
+      And the prepared receipt is replayed after commit
+      And the replicas synchronize
+      And Cara records received lifecycle evidence
+      Then the replica for Cara selects "deletion"
+      When Alice goes offline
+      And Cara purges retired history
+      And Cara restarts from the checkpoint
+      And Ben comes online at a new endpoint from the checkpoint
+      Then Ben reads these messages: "Opening report"
+      And the replica for Ben holds no selected lifecycle proof
+
+      When the replicas synchronize
+      And Ben records received lifecycle evidence
+      Then the replica for Ben selects "deletion"
+      And Ben cannot access the deleted group's history for "Opening report"
+      When the replicas synchronize
+      Then Cara has a report from Ben for the selected proof
+      And Cara has no deletion claim from Ben
+      When Ben completes local purge and sends a deletion claim to Cara
+      And the replicas synchronize
+      Then Cara has a deletion claim from Ben
+
   Rule: A holder's latest deletion claim expires one minute after issue
 
     Background:
