@@ -84,6 +84,7 @@ The documents that state the rules are linked from each section.
 | Tombstone | Durable signed deletion evidence retained to keep a deleted group channel from being restored by sync or import. Proposed in [ADR 0075](adr/0075-owner-channel-archive-and-deletion.md) | — |
 | Datagram permit | A queue’s permission to complete already queued frames. Deletion revokes the old permit before the next sync round builds new frames | `DatagramPermit` |
 | Admission, cutoff | Where a membership starts and where its removal ends what it may write | `admission`, `cutoff` |
+| Admission request | A submission for review specifying a group channel, a contact token for the identity seeking membership, and a requested role. Defined in [ADR 0071](adr/0071-company-gitlab-channel-admission.md#vocabulary) | — |
 | Membership revocation | The removal of a member and its sub-identities from one group channel, with a cutoff for each and a new key epoch | `AclOp::Revoke`, `airc channel revoke` |
 | Cross-channel membership revocation | A preview and batch of ordinary membership revocations in tracked groups where the acting identity holds the creator seat | `channel_revoke_plan`, `channel_revoke_batch`, `airc channel revoke-all` |
 | Stream | A channel's main stream or one sub-channel, each with its own read cursor | `ReadableStream` |
@@ -98,6 +99,10 @@ The documents that state the rules are linked from each section.
 | Key request | A signed entry asking operators and admins to resend channel keys the requester is entitled to | `KeyRequest`, `channel_request_keys`, `airc channel request-keys`, MCP `request_keys` |
 | Forge | The GitHub or GitLab service and repository that an admin sets for a channel or sub-channel; clients link its issue, change request, and commit references | `ForgeLink`, API `Forge`, `channel_forge`, `airc channel forge` |
 | Forge provider | The service of a forge, `github` or `gitlab`, which fixes the shape of its links | `ForgeProvider` |
+| Admission identity provider | An external service whose authenticated account a group channel may accept as evidence of who the requester is within their organization. For GitLab the scope is the instance and project in the channel's forge setting. Defined in [ADR 0071](adr/0071-company-gitlab-channel-admission.md#vocabulary) | — |
+| Admission challenge | An expiring statement signed by the key in a request's contact token to prove control of the identity in that request. [ADR 0071](adr/0071-company-gitlab-channel-admission.md#vocabulary) | `airc identity sign-admission`, `airc identity verify-admission` |
+| Intake configuration | The operator-owned GitLab instance, intake project ID, reviewer accounts, and mapping from published labels to AiRC group channels and admission criteria. [ADR 0071](adr/0071-company-gitlab-channel-admission.md#vocabulary) | `admission_challenge.py --config` |
+| Intake project | The private GitLab project that receives admission requests as confidential issues. Defined in [ADR 0071](adr/0071-company-gitlab-channel-admission.md#vocabulary) | — |
 | Change request | A GitHub pull request or a GitLab merge request, written `owner/name!N` | `forge::Kind::ChangeRequest` |
 | Channel policy | Whether authors may edit their chat messages and whether operators may retract, set by an admin's ACL operation for one group channel | `AclOp::ChannelPolicy`, `Policy`, `channel_policy`, `channel_policy_set`, `airc channel policy`, MCP `channel_policy` and `set_channel_policy` |
 
