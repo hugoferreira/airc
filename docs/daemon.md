@@ -1584,12 +1584,16 @@ When available, `proof_peers` lists authenticated endpoints that reported
 holding that exact proof within the last minute. Reports expire on restart
 and can precede archive application.
 
-For a deletion, `deletion_claim_peers` separately lists endpoints whose
-signed claims of applying the selected proof verified within their
-one-minute lifetime. The daemon sends a claim after local purge completes.
-The lists are independent and omitted when empty. Older daemons can
-report receipt alone. Neither list establishes erasure or accounts for
-every copy. The daemon forgets both lists on restart.
+For an archive, `archive_claim_peers` lists endpoints with verified signed
+claims of applying the selected portable boundary. The daemon sends a
+claim only after it has enough history to select and install that boundary.
+For a deletion, `deletion_claim_peers` lists endpoints with verified signed
+claims of applying the selected deletion after local purge completes.
+
+Claims expire one minute after issue. The lists are independent and
+omitted when empty. Older daemons can report receipt alone. These reports
+cannot establish erasure or account for every copy. The daemon forgets
+all reports on restart.
 
 `channel_list` includes the selected `archive_proof` digest for archived groups. A stream read waiting for new entries
 returns `archived_channel` once it has no more entries to return from

@@ -872,6 +872,22 @@ carries deletions and archives with signed structural ranges.
 [ADR 0075](adr/0075-owner-channel-archive-and-deletion.md) ·
 [Frame codec](../crates/proto/src/lifecycle/exchange.rs)
 
+### Signed archive claims
+
+A frame starting with `00 41 49 52 43 0a 01` carries a canonical
+`Signed<ArchiveClaim>` under `airc/archive-claim/v1`. It uses the same
+fields, 16 KiB bound, authenticated holder routes and one-minute
+lifetime as [deletion claims](#signed-deletion-claims). Each action has
+its own signature domain. Changing the frame prefix invalidates the
+signature for the other action.
+
+The daemon signs with its primary holder identity only after installing
+the selected archive with signed structural ranges. A pending archive
+can elicit `Known` while waiting for history. Only a claim for the
+receiver's exact selected portable archive counts as an application
+report. It says nothing about completeness of the original history or
+removal of excluded content. Older peers can ignore the frame.
+
 ### Signed deletion claims
 
 A separate frame starts with `00 41 49 52 43 09 01` and carries a canonical

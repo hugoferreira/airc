@@ -975,6 +975,29 @@ fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: Strin
     assert!(!reports(now + 60_000));
 }
 
+#[when(regex = r"^(\w+) checks for an archive to report to (\w+)$")]
+fn send_archive_claim(s: &mut Scenario, actor: String, receiver: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let peer = c.participants[&receiver].0.clone();
+    let node = c.world.node(&c.participants[&actor].0);
+    node.send_archive_claim(&c.id, &c.participants[&actor].1, &[peer].into(), now);
+}
+
+#[then(regex = r"^(\w+) has (an|no) archive claim from (\w+)$")]
+fn archive_claim(s: &mut Scenario, actor: String, expected: String, sender: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&actor].0);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let claims = |at| {
+        node.archive_claim_peers(proof, at)
+            .any(|peer| peer == &c.participants[&sender].0)
+    };
+    assert_eq!(claims(now), expected == "an");
+    assert!(!claims(now + 60_000));
+}
+
 #[when(regex = r"^(\w+) completes local purge and sends a deletion claim to (\w+)$")]
 fn send_claim(s: &mut Scenario, actor: String, receiver: String) {
     let c = s.channel();

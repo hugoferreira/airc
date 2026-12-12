@@ -39,8 +39,8 @@ staging files outside the history directory. Older generic temporary
 files outside that directory have no reliable owner marker. The
 [daemon check](../daemon.md#backup-and-restore) lists them for manual review.
 The clients list authenticated peer reports of proof receipt and separate
-signed claims of deletion application. Archive application claims and
-the remaining [release checks](#verification) are outstanding.
+signed claims of applying an archive or deletion. Further
+[release checks](#verification) are outstanding.
 
 ## Context
 
@@ -625,6 +625,12 @@ holding the selected proof in the last minute. These reports expire
 with the peer exchange cache. A pending archive can generate a report
 before its history arrives.
 
+After installing an archive with signed structural ranges, a holder can
+send a [signed archive claim](../protocol.md#signed-archive-claims).
+The recipient checks its exact selected archive. The simulator checks
+receipt alone while history is pending, then a claim after backfill
+and checkpoint restart. A claim expires one minute after issue.
+
 After journal and managed-state reclamation, a daemon with a holder
 identity can send a [signed deletion claim](../protocol.md#signed-deletion-claims).
 The receiving daemon checks the exact selected deletion, signer, live
@@ -682,8 +688,13 @@ passed. Two further mutations failed the checks for portable proof
 precedence and structural role authority.
 
 The [CLI and MCP process test](../../crates/cli/tests/mcp/group_administration.rs)
-runs archive and deletion through real commands. It assembles an archive
-with the creating owner, collects deletion approvals from the owner and
+runs archive and deletion through real commands. The creating owner
+assembles an archive while a member is offline. On loopback the member
+retrieves the missing message and selects the same proof. The owner's
+CLI and MCP status show the member's signed archive claim separately
+from receipt. The claim disappears on owner restart.
+
+The test collects deletion approvals from the owner and
 an independent offline observer, resumes an MCP upload from the CLI,
 and checks the decision after a daemon restart.
 The [local socket feature](../../crates/daemon/tests/features/local-requests/lifecycle.feature)

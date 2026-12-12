@@ -302,7 +302,7 @@ the exact argument contract, and `airc schema` describes the underlying API.
 | `owner_show` | `owner_show` | pinned owner key histories |
 | `channel_archive_preview` | `channel_archive_preview` | exact archive cut, gaps, and the unsigned statement when accepted |
 | `channel_delete_prepare` | `channel_delete_prepare` | deletion statement and genesis for the required authorities |
-| `channel_lifecycle_status` | `channel_lifecycle_status` | selected decision, local purge and separate recent proof receipts and signed claims of deletion application. Neither establishes erasure |
+| `channel_lifecycle_status` | `channel_lifecycle_status` | selected decision, local purge and separate recent proof receipts and signed claims of applying the archive or deletion. Neither establishes erasure |
 | `channel_lifecycle_submit` | `channel_lifecycle_submit` | a page of an already signed proof and the next offset or disposition. [Group administration](#group-administration) |
 | `migration_status` | `migration_status` | pinned policy, cutover, successor or dispute, predecessor, missing history, pending resends |
 | `forward` | `message_forward` | entry that names the original |

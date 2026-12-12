@@ -1035,6 +1035,7 @@ fn the_channel_window_prepares_drafts_and_confirms_signed_closure_for_the_exact_
     screen.input(&channel);
     screen.click("Apply archive");
     screen.until("The daemon selected this proof.");
+    screen.until("No recent signed archive claims at last refresh.");
     assert_eq!(status(&channel).state, api::ChannelLifecycleState::Archived);
 
     screen.click("Prepare deletion");

@@ -9,6 +9,7 @@ use crate::{ChannelId, Error, Result, Signable, Signed, TransportKind, limits};
 const DOMAIN: &str = "airc/channel-lifecycle-proof/v1";
 
 family! {
+    ARCHIVE_CLAIMS: b"\0AIRC\x0a", 1, limits::MAX_LIFECYCLE_CLAIM_BYTES, "archive claim";
     CLAIMS: b"\0AIRC\x09", 1, limits::MAX_DELETION_CLAIM_BYTES, "deletion claim";
     FRAMES: b"\0AIRC\x08", 1, limits::LIFECYCLE_PAGE_BYTES + 4096, "lifecycle exchange frame";
 }
@@ -50,11 +51,17 @@ impl LifecycleProofRef {
     }
 }
 
-/// A holder's signed claim of applying a deletion. Only the receiving
-/// replica can check the selected action, route and freshness.
+/// A holder's signed claim of applying the selected deletion after purge.
+pub type DeletionClaim = LifecycleClaim<false>;
+
+/// A holder's signed claim of applying the selected archive boundary.
+pub type ArchiveClaim = LifecycleClaim<true>;
+
+/// Shared claim fields. The action selects both the signature domain and
+/// the frame family. The receiver checks the selected proof and route.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct DeletionClaim {
-    /// Exact group and deletion proof, including its approvals.
+pub struct LifecycleClaim<const ARCHIVE: bool> {
+    /// Exact group and selected proof, including its approvals.
     pub proof: LifecycleProofRef,
     /// Application identity making the claim.
     pub signer: PublicKey,
@@ -67,9 +74,13 @@ pub struct DeletionClaim {
     pub issued_ms: u64,
 }
 
-impl Signable for DeletionClaim {
-    const DOMAIN: &'static str = "airc/deletion-claim/v1";
-    const MAX_PAYLOAD_BYTES: usize = limits::MAX_DELETION_CLAIM_BYTES;
+impl<const ARCHIVE: bool> Signable for LifecycleClaim<ARCHIVE> {
+    const DOMAIN: &'static str = if ARCHIVE {
+        "airc/archive-claim/v1"
+    } else {
+        "airc/deletion-claim/v1"
+    };
+    const MAX_PAYLOAD_BYTES: usize = limits::MAX_LIFECYCLE_CLAIM_BYTES;
 
     fn signer(&self) -> &PublicKey {
         &self.signer
@@ -79,26 +90,28 @@ impl Signable for DeletionClaim {
         self.proof.validate()?;
         super::check_group(&self.proof.channel, registry)?;
         if self.signer.suite != self.proof.channel.suite() || self.endpoint.is_empty() {
-            return Err(Error::Invalid("invalid deletion claimant"));
+            return Err(Error::Invalid("invalid lifecycle claimant"));
         }
         check_max("node ID", limits::MAX_NODE_ID_BYTES, self.endpoint.len())
     }
 }
 
-impl DeletionClaim {
+impl<const ARCHIVE: bool> LifecycleClaim<ARCHIVE> {
+    const FAMILY: crate::encoding::Family = if ARCHIVE { ARCHIVE_CLAIMS } else { CLAIMS };
+
     /// Identifies this detached frame family, including unsupported versions.
     pub fn recognizes(bytes: &[u8]) -> bool {
-        CLAIMS.recognizes(bytes)
+        Self::FAMILY.recognizes(bytes)
     }
 
     /// Signs and encodes one bounded claim.
     pub fn sign(&self, secret: &SecretKey, registry: &Registry) -> Result<Vec<u8>> {
-        CLAIMS.encode(&Signed::seal(self, secret, registry)?)
+        Self::FAMILY.encode(&Signed::seal(self, secret, registry)?)
     }
 
     /// Decodes and verifies the signature before returning the claim.
     pub fn from_bytes(bytes: &[u8], registry: &Registry) -> Result<Self> {
-        let signed: Signed<Self> = CLAIMS.decode(bytes)?;
+        let signed: Signed<Self> = Self::FAMILY.decode(bytes)?;
         Ok(signed.open(registry)?.value)
     }
 }
@@ -224,6 +237,23 @@ mod tests {
             let bytes = claim.sign(&secret, &registry).unwrap();
             assert!(!LifecycleExchange::recognizes(&bytes));
             assert_eq!(DeletionClaim::from_bytes(&bytes, &registry).unwrap(), claim);
+            assert_eq!(&bytes[..7], b"\0AIRC\x09\x01");
+            let archive = ArchiveClaim {
+                proof: claim.proof.clone(),
+                signer: claim.signer.clone(),
+                transport: claim.transport,
+                endpoint: claim.endpoint.clone(),
+                issued_ms: claim.issued_ms,
+            };
+            let mut archived = archive.sign(&secret, &registry).unwrap();
+            assert_eq!(&archived[..7], b"\0AIRC\x0a\x01");
+            assert_eq!(
+                ArchiveClaim::from_bytes(&archived, &registry).unwrap(),
+                archive
+            );
+            // Replacing the frame prefix cannot change the signed action.
+            archived[5] = bytes[5];
+            assert!(DeletionClaim::from_bytes(&archived, &registry).is_err());
             let signed: Signed<DeletionClaim> = CLAIMS.decode(&bytes).unwrap();
             let mut changed = claim.clone();
             changed.proof.digest = suite.hash(&[b"other proof"]);
