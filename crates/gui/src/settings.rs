@@ -49,6 +49,9 @@ pub struct Settings {
     /// Verified group deletions recorded by the local daemon.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) deleted_local_channels: BTreeSet<String>,
+    /// Confirmed deletions by pinned SSH identity, independent of local history.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) deleted_remote_channels: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Settings {
@@ -61,6 +64,18 @@ impl Settings {
                 .map_or(&[], Vec::as_slice),
             None => &self.countdowns,
         }
+    }
+
+    /// Tombstones learned by any window using the selected daemon.
+    pub(crate) fn deletions_for(
+        &self,
+        remote: Option<&crate::RemoteDaemon>,
+    ) -> Option<&BTreeSet<String>> {
+        match remote {
+            Some(profile) => self.deleted_remote_channels.get(&profile.identity),
+            None => Some(&self.deleted_local_channels),
+        }
+        .filter(|deleted| !deleted.is_empty())
     }
 
     pub(crate) fn is_deleted_countdown(&self, countdown: &Countdown) -> bool {
@@ -78,8 +93,18 @@ impl Settings {
     pub(crate) fn set_countdowns(
         &mut self,
         remote: Option<&crate::RemoteDaemon>,
-        countdowns: Vec<Countdown>,
+        mut countdowns: Vec<Countdown>,
     ) {
+        if let Some(profile) = remote
+            && let Some(deleted) = self.deleted_remote_channels.get(&profile.identity)
+        {
+            countdowns.retain(|item| {
+                !item
+                    .channel
+                    .as_deref()
+                    .is_some_and(|c| includes_deleted_channel(deleted, c))
+            });
+        }
         match remote {
             Some(profile) if countdowns.is_empty() => {
                 self.remote_countdowns.remove(&profile.identity);
@@ -161,6 +186,23 @@ impl MuteImports {
         self.0.is_empty()
     }
 
+    pub(crate) fn handled(&self, target: &MuteTarget) -> impl Iterator<Item = &Mute> {
+        self.0
+            .iter()
+            .filter(move |entry| &entry.target == target)
+            .flat_map(|entry| entry.handled.rules())
+    }
+
+    pub(crate) fn forget(&mut self, target: &MuteTarget, deleted: &BTreeSet<String>) {
+        self.0.retain_mut(|entry| {
+            if &entry.target != target {
+                return true;
+            }
+            entry.handled.forget(deleted);
+            !entry.handled.is_empty()
+        });
+    }
+
     pub(crate) fn pending(&self, legacy: &Muted, target: &MuteTarget) -> Muted {
         self.0
             .iter()
@@ -192,6 +234,11 @@ impl MuteImports {
 }
 
 impl Muted {
+    pub(crate) fn forget(&mut self, deleted: &BTreeSet<String>) {
+        self.0
+            .retain(|rule| !includes_deleted_channel(deleted, &rule.channel));
+    }
+
     /// Whether nothing is muted.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -580,6 +627,34 @@ mod tests {
         assert_eq!(updated.countdowns, [personal]);
         assert_eq!(updated.remote_countdowns["ssh-id"], [countdown]);
         assert_eq!(updated.deleted_local_channels, deleted);
+    }
+
+    #[test]
+    fn upgrading_v14_keeps_remote_countdowns_until_the_pinned_daemon_confirms_deletion() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = Paths::at(directory.path());
+        let before = "version: 14\nremote_countdowns:\n  alice:\n    - at_ms: 60000\n      channel: ch:old\n";
+        std::fs::write(paths.gui_settings(), before).unwrap();
+        let mut settings = Settings::open(&paths).unwrap();
+        assert_eq!(settings.version, Version(15));
+        assert_eq!(
+            std::fs::read_to_string(paths.dir.join("gui.yaml.v14")).unwrap(),
+            before
+        );
+        assert!(settings.deleted_remote_channels.is_empty());
+        let profile = crate::RemoteDaemon {
+            identity: "alice".into(),
+            host: "work".into(),
+            socket: "/socket".into(),
+            name: "Work".into(),
+        };
+        let stale = settings.countdowns_for(Some(&profile)).to_vec();
+        assert_eq!(stale.len(), 1);
+        settings
+            .deleted_remote_channels
+            .insert("alice".into(), BTreeSet::from(["ch:old".into()]));
+        settings.set_countdowns(Some(&profile), stale);
+        assert!(settings.remote_countdowns.is_empty());
     }
 
     #[test]

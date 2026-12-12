@@ -87,6 +87,13 @@ fn status_text(status: &api::ChannelLifecycle) -> String {
     if status.purge != api::LifecyclePurge::None {
         description.push_str(&format!("\nLocal purge is {}", api::name(&status.purge)));
     }
+    if !status.proof_peers.is_empty() {
+        description.push_str("\nPeers reporting the selected proof in the last minute (application and erasure unverified)");
+        for peer in &status.proof_peers {
+            description.push_str("\n  ");
+            description.push_str(peer);
+        }
+    }
     if status.awaiting_history.is_some() {
         description.push_str("\nAn archive proof is awaiting history.");
     }

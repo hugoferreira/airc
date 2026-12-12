@@ -288,6 +288,15 @@ Who works on a task is not a body of its own. It is a lease under a coordination
 - Clients resolve `@name` typed by a user to a key at composition time and show the choice when names collide.
 - Whether a role may mention everyone is channel policy. (node)
 
+For a new DM or edit, the authoring node keeps the text and filters the
+signed targets before encryption. It keeps either DM participant and
+`Everyone`. A third identity requires current membership of all three
+identities in one open group on this replica. Archives, deletions and
+predecessors closed by a certified cutover are excluded. An owner-wide target gives
+no evidence of a specific shared identity and is omitted. These checks
+use local state. Reading earlier messages follows the original rules.
+[Private references](adr/0078-private-references-and-introductions.md)
+
 ## Membership
 
 ACL operations in a group channel:

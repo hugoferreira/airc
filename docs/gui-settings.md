@@ -10,6 +10,12 @@ Changing a device preference saves it immediately. Closing the window
 saves its size if it changed. AiRC skips the size of a maximized or
 full-screen window.
 
+When an SSH connection opens or its channel list changes, AiRC checks
+missing channels associated with that connection's countdowns and handled
+mute imports. Only a confirmed deletion from the pinned daemon clears those
+records. Other identities keep their countdowns and import history. Shared
+legacy rules stay in the file for other connections.
+
 ## Window, preferences and typography
 
 The example shows the default window and text settings. It includes the
@@ -17,7 +23,7 @@ optional `update_check` with daily checks enabled. AiRC leaves this field
 out until you answer the [update question](gui.md#update-check).
 
 ```yaml
-version: 14
+version: 15
 window:
   width: 1180     # points, minimum 650
   height: 780     # points, minimum 480
@@ -111,14 +117,17 @@ remote_countdowns:    # each SSH daemon's running countdowns, by pinned identity
       text: Deploy
 deleted_local_channels:
   - ch:GROUP_DELETED
+deleted_remote_channels:
+  "REMOTE_IDENTITY":
+    - ch:REMOTE_GROUP_DELETED
 ```
 
 ## Version checks
 
 | File version | Startup behaviour |
 |---|---|
-| Current (14) | Reads it. An unknown key stops the client. |
-| Older (1–13) | Fills in the defaults of added settings. At launch it saves the original bytes as `gui.yaml.vN`, where N is the old version, and writes the current version. |
+| Current (15) | Reads it. An unknown key stops the client. |
+| Older (1–14) | Fills in the defaults of added settings. At launch it saves the original bytes as `gui.yaml.vN`, where N is the old version, and writes the current version. |
 | A newer version | Stops with a message naming the file and version. A running client also refuses to replace a newer file when saving. |
 | Missing, zero or non-integer version | Stops with a message on stderr. |
 
@@ -131,6 +140,7 @@ version before the upgrade. New fields take their defaults.
 
 | Version | Change |
 |---|---|
+| 15 | Remember confirmed remote deletions by pinned SSH identity. Earlier files start with no remote tombstones. |
 | 14 | Record local group tombstones and remove the deleted groups' local countdowns and legacy mute records. |
 | 13 | Track handled legacy notification mutes by daemon location and identity. Keep the version 12 rules as a local fallback. Upgrading sends no rules. |
 | 12 | Store `remote_countdowns` by pinned SSH identity. Version 11 had no daemon identity, so its countdowns stay in the local list. |

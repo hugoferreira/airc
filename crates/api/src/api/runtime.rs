@@ -91,6 +91,9 @@ pub struct Backup {
 pub struct Status {
     /// [`API_VERSION`].
     pub api_version: u32,
+    /// This daemon filters third-party DM references against local membership.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private_dm_references: bool,
     /// Process ID of the daemon.
     pub pid: u32,
     /// Transport endpoint ID in hexadecimal.

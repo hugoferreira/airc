@@ -274,7 +274,9 @@ impl Core {
                 }
             };
         }
-        let files = crate::history_files::remove_deleted(&paths.history_archives(), &deleted);
+        let files = paths.discard_daemon_stages().and_then(|()| {
+            crate::history_files::remove_deleted(&paths.history_archives(), &deleted)
+        });
         saved.scope_legacy_activity_reads(&mut self.node);
         saved.forget_channels(&deleted);
         let saved = self.replace_saved(paths, saved);

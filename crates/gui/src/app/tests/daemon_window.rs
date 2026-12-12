@@ -472,15 +472,156 @@ exit 1
     });
     let saved = crate::settings::Settings::load(&local).unwrap();
     assert!(saved.muted.lists(&shared_rule));
+
+    // The owner deletes a group while this desktop is detached. A missing
+    // group alone (local_rule) is insufficient evidence of deletion.
+    let deleted = remote_api.create("Retired");
+    let rule = api::Mute {
+        channel: deleted.clone(),
+        sub: None,
+    };
+    let target = crate::settings::MuteTarget {
+        location: crate::settings::DaemonLocation::Ssh {
+            host: profile.host.clone(),
+            socket: profile.socket.clone(),
+        },
+        identity: profile.identity.clone(),
+    };
+    let other = crate::settings::MuteTarget {
+        identity: local_status.identity,
+        ..target.clone()
+    };
+    let retired = Stream::main(deleted.clone());
+    let stale = crate::countdown::Countdown {
+        channel: Some(deleted.clone()),
+        ..countdown("Old remote text")
+    };
+    crate::settings::Settings::update(&local, |settings| {
+        settings.muted.set(&retired, true);
+        for destination in [&target, &other] {
+            settings
+                .mute_imports
+                .record(&settings.muted, destination, std::slice::from_ref(&rule));
+            settings
+                .remote_countdowns
+                .entry(destination.identity.clone())
+                .or_default()
+                .push(stale.clone());
+        }
+    })
+    .unwrap();
+    let proposal = remote_api
+        .call_as(&Request::ChannelDeletePrepare {
+            channel: deleted.clone(),
+        })
+        .unwrap();
+    super::commands::submit_lifecycle(&remote_api, &remote, proposal, None);
     attach(
         &mut screen,
         crate::RemoteDaemon {
             name: "Renamed workstation".to_owned(),
-            ..profile
+            ..profile.clone()
         },
     );
-    assert_eq!(screen.chat.countdowns.to_keep(), [remote_countdown]);
+    screen.wait_for(
+        "remote deletion confirmed before the countdown ends",
+        |screen| screen.chat.channel_deleted(&deleted).then_some(()),
+    );
+    assert_eq!(
+        screen.chat.countdowns.to_keep(),
+        std::slice::from_ref(&remote_countdown)
+    );
+    let saved = crate::settings::Settings::load(&local).unwrap();
+    assert_eq!(
+        saved.remote_countdowns[&target.identity],
+        [remote_countdown]
+    );
+    assert_eq!(saved.remote_countdowns[&other.identity], [stale]);
+    assert!(
+        saved
+            .mute_imports
+            .pending(&saved.muted, &target)
+            .lists(&retired)
+    );
+    assert!(
+        !saved
+            .mute_imports
+            .pending(&saved.muted, &other)
+            .lists(&retired)
+    );
+    assert!(screen.chat.app.muted.lists(&local_rule));
+    assert!(!screen.chat.app.muted.lists(&retired));
+    screen.chat.switch_daemon(&local.dir).unwrap();
+    screen.until("Connected");
+    attach(&mut screen, profile);
+    assert!(screen.chat.channel_deleted(&deleted));
+    assert!(!screen.chat.app.muted.lists(&retired));
     assert!(!screen.chat.app.muted.lists(&shared_rule));
+
+    // A read may report deletion before the workspace changes.
+    let soon = remote_api.create("Closing");
+    screen
+        .chat
+        .keep_countdown(crate::countdown::Countdown {
+            channel: Some(soon.clone()),
+            ..countdown("Remove from the dialog")
+        })
+        .unwrap();
+    screen.chat.list_countdowns();
+    screen.until("Remove from the dialog");
+    crate::settings::Settings::update(&local, |settings| {
+        settings
+            .remote_countdowns
+            .get_mut(&target.identity)
+            .unwrap()
+            .push(countdown("Another window"));
+    })
+    .unwrap();
+    screen.chat.mutes = crate::app::mutes::DesktopMutes::from_settings(&saved);
+    screen
+        .chat
+        .handle(crate::daemon::Event::CountdownDeleted(soon.clone()));
+    screen.paint(Vec::new());
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(text, _)| text.contains("Remove from the dialog"))
+    );
+    let saved = crate::settings::Settings::load(&local).unwrap();
+    assert!(saved.deleted_remote_channels[&target.identity].contains(&soon));
+    assert_eq!(saved.remote_countdowns[&target.identity].len(), 2);
+    assert_eq!(
+        saved.remote_countdowns[&target.identity][1].text,
+        "Another window"
+    );
+
+    // A second window confirmed deletion while our message lookup was in flight.
+    let late = crate::countdown::Countdown {
+        at_ms: 0,
+        channel: Some(shared_rule.channel.clone()),
+        message: Some("expired".into()),
+        text: "Never notify".into(),
+    };
+    screen.chat.countdowns.start(late.clone());
+    let (_, reads) = screen.chat.countdowns.take_ended(1);
+    assert_eq!(reads.len(), 1);
+    crate::settings::Settings::update(&local, |settings| {
+        settings
+            .deleted_remote_channels
+            .entry(target.identity.clone())
+            .or_default()
+            .insert(shared_rule.channel.clone());
+    })
+    .unwrap();
+    screen.chat.handle(crate::daemon::Event::Countdown(
+        shared_rule.channel.clone(),
+        "expired".into(),
+        None,
+    ));
+    assert!(screen.chat.channel_deleted(&shared_rule.channel));
+    assert!(!screen.chat.countdowns.to_keep().contains(&late));
+    assert!(screen.chat.keep_countdown(late).is_err());
 }
 
 #[test]

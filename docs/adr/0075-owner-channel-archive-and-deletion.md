@@ -31,11 +31,15 @@ standalone approval files, and proof assembly. Stream waits return the
 selected archive or deletion, and the desktop lists archives separately
 with read-only history. The Channel window previews, prepares, and exports
 drafts, confirms the exact group before submitting a signed proof, and
-shows the local decision and purge. Forwarded-original cache invalidation,
-proactive SSH client cache cleanup, and abandoned staging files outside
-the history directory remain open. The desktop reports local completion.
-Displaying peer acknowledgements and the remaining
-[release checks](#verification) are outstanding.
+shows the local decision and purge. The desktop drops cached originals and
+rechecks visible forwards when a source disappears or its archive proof
+changes. SSH clients check cached countdowns and mute imports on reconnect.
+The [writer locks](../daemon.md#state-directory) protect cleanup of new
+staging files outside the history directory. Older generic temporary
+files outside that directory have no reliable owner marker.
+The clients list authenticated peer reports of proof receipt. Signed
+claims of application and the remaining [release checks](#verification)
+are outstanding.
 
 ## Context
 
@@ -577,7 +581,18 @@ of handled mutes. The sweep retries when another process holds the
 settings writer lock. Desktop countdown lookups stop a watch when the
 daemon reports deletion. Backups check the exact desktop settings bytes
 they write. SSH countdowns and SSH mute import records retain their
-target scope.
+target scope. Format 15 remembers remote tombstones by pinned identity to
+prevent stale countdown saves and repeated offers to import deleted mutes.
+A [loopback test](../../crates/gui/src/app/tests/daemon_window.rs)
+uses a socket forwarding fixture and two daemons to check deletion while
+disconnected. The pinned session removes the stale countdown and handled
+mute, preserving the other identity's records and the shared legacy rules.
+
+The [desktop forward test](../../crates/gui/src/app/tests/commands.rs)
+keeps the destination open while archiving the source. It checks originals
+on both sides of the cut, a late response, and deletion of the archive.
+The destination retains its own comments. A second daemon reports
+holding the selected proof after the deletion.
 
 The backup fixture verifies refusal before creating the destination,
 retry after a failed sweep, and retention of the tombstone and unrelated
@@ -604,8 +619,10 @@ permission to submit proof pages. A process test archives through the CLI,
 submits the deletion through MCP, and reads the durable state after
 restart. The stopped-state CLI collects signatures and assembles proofs.
 The [Channel window](../gui.md#archive-or-delete-a-group) exports drafts,
-confirms the group and submits signed proofs. Peer acknowledgements are
-not shown.
+confirms the group and submits signed proofs. The daemon, CLI, MCP and desktop list endpoints that reported
+holding the selected proof in the last minute. These reports expire
+with the peer exchange cache. A pending archive can generate a report
+before its history arrives. No signed application claim exists yet.
 
 [Local API](../daemon.md#channel-lifecycle-requests) ·
 [Daemon lifecycle scenarios](../../crates/daemon/tests/features/local-requests/lifecycle.feature)

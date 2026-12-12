@@ -155,6 +155,15 @@ retractions discarded, and entries and attachment pieces not yet synced are
 absent. A history archive is no backup: it carries epoch keys and the
 entries that check them, not the channel's messages and pieces.
 
+Interrupted replacements of `state.json`, `signing.json` and `subs.json`
+use reserved names starting with `.airc-daemon-`. Desktop settings use
+`.airc-desktop-` in the settings directory. Each name ends in six random
+letters or digits. During deletion the corresponding writer removes these
+unpublished files under its lock. A backup waits while any remain.
+Generic temporary files from older builds outside `history/` lack reliable
+ownership information and are left alone. Published upgrade copies and
+user exports remain outside the sweep.
+
 A copy of `journal.db` alone, taken while the daemon runs, can omit
 committed transactions that are still in `journal.db-wal`, and can be
 inconsistent. A pre-upgrade copy, `journal.db.vN`, stops at the upgrade.
@@ -1506,8 +1515,12 @@ until the reply arrives. Closing it or disconnecting cancels an outstanding
 wait. The bound stream also closes at removal or expiry. Renewal extends a
 live stream along with the admission. `message_read` and `message_wait`
 accept up to 100 entries per bound request. `status` reports `api_version`, currently 1.
-The CLI, the MCP server, and the desktop compare it with their own before
-relying on other answers (`airc_api::client::check_version`).
+The CLI, MCP server and desktop check `api_version` before relying on
+other answers (`airc_api::client::check_version`).
+The optional `private_dm_references` flag indicates that the node filters
+third-party identity keys on DM sends and edits. The desktop omits
+automatic DM targets when this flag is absent or false. Explicit targets
+from CLI or MCP require an upgraded authoring daemon for filtering.
 Its optional `release` field identifies the running daemon's build and
 protocol versions. Its optional `restart_needed` field, with `version` and
 `program`, is set when the [program check](#program-check) of a foreground
@@ -1547,6 +1560,9 @@ the assembled binary proof with `--proof FILE` and the exact `ch:…` token
 with `--confirm`. The command checks the action and group before submitting
 the proof through one daemon connection. `--plain` prints the group token.
 `airc channel lifecycle` reports the durable decision and local purge.
+When available, `proof_peers` lists authenticated endpoints that reported
+holding that exact proof within the last minute. Reports expire on restart
+and can precede archive application. They cannot establish erasure.
 `channel_list` includes the selected `archive_proof` digest for archived groups. A stream read waiting for new entries
 returns `archived_channel` once it has no more entries to return from
 the selected boundary. A read of a deleted group returns

@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted on 2026-12-12. The behaviour below is agreed and unimplemented.
+Accepted on 2026-12-12. The node filters references when authoring DMs.
+Shared references use the existing identity mention in the sealed body.
+Unshared references carry just the text. The desktop omits ambiguous
+names from the signed targets. It checks the writing connection for
+`private_dm_references` and omits DM targets with an older daemon. Introductions remain unimplemented.
 The exchange protocol, storage formats and private identity design remain open.
 
 ## Context
@@ -12,9 +16,9 @@ Charlie through a group all three share, independently of Alice, or
 only by the name Alice just typed. Alice cannot tell which contacts Bob
 holds. Asking his daemon about Charlie would itself disclose information.
 
-Today the [desktop composer](../../crates/gui/src/app/compose.rs) resolves
+The [desktop composer](../../crates/gui/src/app/compose.rs) resolves
 names from a [local cache](../../crates/gui/src/app/workspace.rs) that
-includes participants outside the DM. A signed mention can therefore
+includes participants outside the DM. An unfiltered signed mention can
 give Bob Charlie's identity key even when [Bob's desktop](../../crates/gui/src/message/body.rs)
 shows plain text. The [DM](../protocol.md#direct-messages) still has two
 members. Its chat messages already address the other member.
@@ -126,7 +130,14 @@ contain third-party keys. Reading them must never trigger an introduction.
 
 ## Verification
 
-These checks remain pending. Use three independent daemons and the
+A [three-daemon loopback test](../../crates/gui/src/app/tests/revisions.rs)
+checks Bob's decoded revisions and desktop timeline, including an edit
+after Charlie joins a shared group and another after revocation. The
+unshared reference keeps the name and omits the key. The shared one
+carries the key. Neither message appears in Charlie's Activity. The
+composer and edit dialog also leave duplicate names as plain text.
+
+Complete the following checks with three independent daemons and the
 [desktop](../gui-messages.md#composer).
 
 1. Compare ordinary DMs and references with and without a shared group.

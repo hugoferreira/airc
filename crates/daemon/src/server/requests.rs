@@ -352,6 +352,7 @@ impl Shared {
         };
         result(api::Status {
             api_version: api::API_VERSION,
+            private_dm_references: true,
             pid: std::process::id(),
             endpoint: text::peer(&addr.peer),
             identity: text::identity(me),
@@ -422,8 +423,15 @@ impl Shared {
                 || core
                     .compact
                     .has_closed_residue(|channel| closed.contains(channel));
-            crate::backup::check_purge(&shared.paths, pending, &deleted, &closed)
-                .map_err(crate::BackupError::api)?;
+            crate::backup::check_purge(&shared.paths, pending, &deleted, &closed).map_err(
+                |error| {
+                    // A restored file can invalidate a previously successful sweep.
+                    if !pending && matches!(error, crate::BackupError::PurgePending) {
+                        core.reclaimed_history.clear();
+                    }
+                    error.api()
+                },
+            )?;
             // A request can write saved state before its queued journal records
             // are committed by the request loop.
             if !core.node.pending_records().is_empty() {

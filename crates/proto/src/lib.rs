@@ -34,7 +34,7 @@ pub use binding::{TransportBinding, TransportKind};
 pub use body::{
     AclOp, Avatar, AvatarFormat, BlobChunk, BlobRef, Body, Card, Content, ContractOp, Declaration,
     Dependent, EndReason, EntryRef, Genesis, Grant, HistoryAccess, Mention, MentionTarget,
-    Observer, Outcome, Role, Span, Status, attachment_digest,
+    Observer, Outcome, Role, Span, Status, attachment_digest, validate_text,
 };
 pub use delegation::{
     ChannelScope, Delegation, ParticipantKind, Principal, SubTerms, verify_chain, verify_chain_with,

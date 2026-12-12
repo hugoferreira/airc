@@ -21,10 +21,18 @@ appears briefly after the daemon commits the message. Replies keep a link
 to the entry they reference.
 
 Type `@` and part of a display name to list matching members. Choose with
-the arrow keys, insert with Tab or Enter, or close with Escape. A whole
-display name after `@` addresses every member with that name. AiRC marks
+the arrow keys, insert with Tab or Enter, or close with Escape. AiRC looks
+for a whole display name after `@` and prefers the longest match. AiRC marks
 the name in the message. Members without display names cannot be addressed
 this way. The mention inbox and `message wait` use those addresses.
+
+In a DM, typing another participant's name leaves the conversation
+between you and the recipient. AiRC sends that participant's identity
+key only when it finds an open group all three of you belong to.
+Otherwise the recipient sees the name as plain text. Editing the
+message checks membership again. If more than one participant matches
+the same name in a DM, AiRC sends just the text. It also sends just
+the text when the connected daemon lacks DM reference filtering.
 
 Start a draft with `/` to use a [composer command](gui.md#composer-commands).
 
@@ -176,8 +184,9 @@ Choose **Forward message**, select a conversation you belong to and
 add an optional comment (`message forward`). Below the comment, AiRC
 displays the original author, conversation and first lines from local
 history. Click the preview to open the original. If you lack access to
-the original conversation, the preview says so. AiRC keeps the preview
-information for the session.
+the original conversation, the preview says so. When the source is archived,
+AiRC checks the preview against the signed archive boundary. Deleting the
+source clears the preview. Your comment remains in the destination.
 
 ### Saved messages and reminders
 

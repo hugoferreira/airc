@@ -108,7 +108,11 @@ impl Chat {
                                 .map(|member| member.identity.clone())
                                 .collect()
                         } else {
-                            crate::mention::mentioned(&start.text, &people)
+                            crate::mention::mentioned(
+                                &start.text,
+                                &people,
+                                &destination.stream.channel,
+                            )
                         };
                         if !mentions.is_empty() {
                             if draft.image.is_some() {
@@ -179,8 +183,9 @@ impl Chat {
                         .prepare(Request::MessageSend {
                             channel: target.stream.channel.clone(),
                             sub: target.stream.sub.clone(),
-                            mentions: countdown_mentions
-                                .unwrap_or_else(|| crate::mention::mentioned(&text, &people)),
+                            mentions: countdown_mentions.unwrap_or_else(|| {
+                                crate::mention::mentioned(&text, &people, &target.stream.channel)
+                            }),
                             text,
                             reply_to: target.reply_to,
                             idem: None,

@@ -195,7 +195,8 @@ pub(crate) enum Query {
     Patch(u64, String, String, api::AttachmentRef),
     ActivityRead(String),
     /// Reads the message a forward names from local history.
-    Original(crate::forward::Key),
+    Original(u64, crate::forward::Key),
+    CheckDeletions(crate::settings::MuteTarget, BTreeSet<String>),
     /// Reads the message of a countdown that ended: channel and message.
     Countdown(String, String),
     /// Reads the revisions of a chat message: channel and message.
@@ -253,11 +254,12 @@ pub(crate) enum Event {
     Participant(String, Result<Box<participant::Participant>, Error>),
     MembershipRevocationPlan(String, Result<api::MembershipRevocationPlan, Error>),
     ActivityRead(String, Result<api::ActivityRead, Error>),
-    Original(crate::forward::Key, Result<Box<api::Message>, Error>),
+    Original(u64, crate::forward::Key, Result<Box<api::Message>, Error>),
     /// The current local view of a countdown's message, if readable.
     Countdown(String, String, Option<Box<api::Message>>),
     /// The daemon has retired the countdown's channel.
     CountdownDeleted(String),
+    Deletions(crate::settings::MuteTarget, BTreeSet<String>),
     Revisions(PageKey, Result<api::Revisions, Error>),
     /// The cards found for the members a [`Query::DirectNames`] named.
     DirectNames(Vec<String>, Result<Vec<api::Card>, Error>),
@@ -682,10 +684,10 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
         Query::Stop | Query::Watch(..) | Query::Refresh(_) | Query::Changed | Query::Visible(_) => {
             unreachable!("watches are kept by the caller")
         }
-        Query::Write(request) => Event::Write(connection.call(|c| write(c, &request))),
+        Query::Write(request) => Event::Write(connection.call(|c| write(c, request))),
         Query::WriteChannelGuide(request, identity) => Event::Write(connection.call(|client| {
             check_primary_identity(client, &identity)?;
-            write(client, &request)
+            write(client, request)
         })),
         Query::ChannelLifecycle(target, job) => {
             let result = job.run(&target, connection);
@@ -740,7 +742,7 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
                     .map_err(|error| format!("Could not save the attachment: {error}"))
             }))
         }
-        Query::Upload(upload) => Event::Write(connection.call(|c| write(c, &upload.request()))),
+        Query::Upload(upload) => Event::Write(connection.call(|c| write(c, upload.request()))),
         Query::Ack(stream, position) => {
             let result = connection.call(|c| {
                 c.call(&Request::MessageAck {
@@ -763,7 +765,7 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
             }),
         ),
         Query::IgnoreOwners => Event::IgnoreOwners(connection.call(lists::owners)),
-        Query::Original(key) => {
+        Query::Original(serial, key) => {
             let result = connection.call(|c| {
                 c.call_as(&Request::MessageFetch {
                     include_ignored: false,
@@ -772,7 +774,32 @@ fn answer(ctx: &egui::Context, connection: &mut Connection, query: Query) -> Eve
                     wait_ms: Some(0),
                 })
             });
-            Event::Original(key, result.map(Box::new))
+            Event::Original(serial, key, result.map(Box::new))
+        }
+        Query::CheckDeletions(target, channels) => {
+            let mut deleted = BTreeSet::new();
+            // A missing channel can also mean we left it. Require a matching
+            // positive answer from the pinned primary on this connection.
+            let _ = connection.call(|client| {
+                check_primary_identity(client, &target.identity)?;
+                for channel in channels {
+                    let request = Request::ChannelLifecycleStatus {
+                        channel: channel.clone(),
+                    };
+                    match client.call_as::<api::ChannelLifecycle>(&request) {
+                        Ok(status)
+                            if status.channel == channel
+                                && status.state == api::ChannelLifecycleState::Deleted =>
+                        {
+                            deleted.insert(channel);
+                        }
+                        Ok(_) | Err(Error::Api(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(())
+            });
+            Event::Deletions(target, deleted)
         }
         Query::Countdown(channel, message) => {
             // A stream read projects effective edits and retracted placeholders.
@@ -1221,25 +1248,41 @@ fn details(client: &mut Client, channel: &str, detail: Detail) -> Result<Details
     }
 }
 
-fn write(client: &mut Client, request: &Request) -> Result<WriteResult, Error> {
-    let resolved;
-    let request = if matches!(request, Request::ChannelGrant { contact, .. } | Request::MessageDm { contact, .. } if contact.starts_with("contact:v"))
-    {
-        let mut next = request.clone();
-        let (Request::ChannelGrant { contact, .. } | Request::MessageDm { contact, .. }) =
-            &mut next
-        else {
-            unreachable!()
-        };
-        let bundle: api::CompactContactResolved = client.call_as(&Request::ContactResolve {
-            token: contact.clone(),
-        })?;
-        *contact = bundle.contact;
-        resolved = next;
-        &resolved
-    } else {
-        request
-    };
+/// An older authoring daemon would sign every target supplied by the desktop.
+pub(crate) fn protect_dm_references(status: &api::Status, mentions: &mut Vec<String>) {
+    if !status.private_dm_references {
+        mentions.clear();
+    }
+}
+
+fn write(client: &mut Client, mut request: Request) -> Result<WriteResult, Error> {
+    match &mut request {
+        Request::ChannelGrant { contact, .. } | Request::MessageDm { contact, .. }
+            if contact.starts_with("contact:v") =>
+        {
+            let bundle: api::CompactContactResolved = client.call_as(&Request::ContactResolve {
+                token: contact.clone(),
+            })?;
+            *contact = bundle.contact;
+        }
+        Request::MessageSend {
+            channel, mentions, ..
+        }
+        | Request::MessageEdit {
+            channel, mentions, ..
+        }
+        | Request::MessageForward {
+            channel, mentions, ..
+        } if !mentions.is_empty()
+            && airc_api::text::parse_channel(channel).is_some_and(|id| id.is_direct()) =>
+        {
+            // Check on the writing connection. An older daemon may have
+            // replaced the one that supplied the workspace.
+            protect_dm_references(&client.check_version()?, mentions);
+        }
+        _ => {}
+    }
+    let request = &request;
     match request {
         Request::ChannelCreate { .. }
         | Request::ChannelJoin { .. }

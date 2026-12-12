@@ -198,7 +198,7 @@ tools! {
     "channel_delete_prepare" => ChannelDeletePrepare [Reads, peer_text]
         "Returns the exact group's unsigned deletion statement and public genesis for owner and permanent observer approval. Primary identity only.";
     "channel_lifecycle_status" => ChannelLifecycleStatus [Reads]
-        "Returns a group's durable local decision, pending archive, and local purge status. Use the group token after deletion. Primary identity only.";
+        "Returns a group's durable local decision, pending archive, local purge status and recent peer reports of proof receipt. Receipt cannot establish application or erasure. Use the group token after deletion. Primary identity only.";
     "channel_lifecycle_submit" => ChannelLifecycleSubmit [Membership]
         "Submits a part of an already signed archive or deletion proof for the exact group token. The final part may close the group and start irreversible local deletion. Use the next received offset until the reply includes status and disposition. Primary group administration only.";
     "migration_status" => MigrationStatus [Reads]

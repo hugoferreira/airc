@@ -244,15 +244,12 @@ impl Chat {
             settings.update_checked_ms,
             remote.is_none(),
         );
-        let mut countdowns = crate::countdown::Watch::kept(
-            settings.countdowns_for(remote.as_ref().map(|tunnel| &tunnel.profile)),
-        );
-        let deleted_channels = if remote.is_none() {
-            countdowns.forget_channels(|channel| settings.local_channel_deleted(channel));
-            settings.deleted_local_channels.clone()
-        } else {
-            BTreeSet::new()
-        };
+        let profile = remote.as_ref().map(|tunnel| &tunnel.profile);
+        let mut countdowns = crate::countdown::Watch::kept(settings.countdowns_for(profile));
+        let deleted_channels = settings.deletions_for(profile).cloned().unwrap_or_default();
+        countdowns.forget_channels(|channel| {
+            crate::settings::includes_deleted_channel(&deleted_channels, channel)
+        });
         Self {
             app,
             ctx: ctx.clone(),

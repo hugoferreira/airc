@@ -254,6 +254,20 @@ impl Panel {
                 actions.push(ask(Job::Status));
             }
         });
+        if let Some(status) = &self.status
+            && status.proof.is_some()
+        {
+            if status.proof_peers.is_empty() {
+                ui.label(caption("No recent reports for this proof at last refresh."));
+            } else {
+                ui.collapsing(format!("Reports at last refresh ({})", status.proof_peers.len()), |ui| {
+                    ui.label(caption("These peers reported holding the proof in the preceding minute. Application and erasure are unverified."));
+                    for peer in &status.proof_peers {
+                        ui.monospace(literal(peer, false));
+                    }
+                });
+            }
+        }
         if !can_manage || deleted {
             return;
         }

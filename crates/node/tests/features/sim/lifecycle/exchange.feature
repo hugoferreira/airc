@@ -39,8 +39,11 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     And the network reconnects
     And the replicas synchronize
     Then the replica for Ben holds no selected lifecycle proof
+    And Alice has no report from Ben for the selected proof
     When Ben records received lifecycle evidence
-    Then the replica for Ben selects "deletion"
+    And the replicas synchronize
+    Then Alice has a report from Ben for the selected proof
+    And the replica for Ben selects "deletion"
     When Ben restarts from the checkpoint
     Then the replica for Ben selects "deletion"
 

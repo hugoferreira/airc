@@ -450,6 +450,9 @@ the signed action and requires the exact group token before **Apply
 archive** or **Apply deletion**. Applying deletion retires the group on
 replicas that receive the proof and starts their managed history purge.
 **Refresh status** shows this daemon's decision and purge progress.
+Expand **Reports at last refresh** to see endpoints that reported holding
+the proof in the preceding minute. Peers may still be waiting for
+history. Receipt does not confirm application or erasure.
 [Offline signing and assembly](daemon.md#channel-lifecycle-requests)
 
 ### Invitations and helpers

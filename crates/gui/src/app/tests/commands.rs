@@ -470,7 +470,7 @@ fn sign_lifecycle(
         .unwrap()
 }
 
-fn submit_lifecycle(
+pub(super) fn submit_lifecycle(
     daemon: &super::fixture::FixtureApi<'_>,
     paths: &airc_state::Paths,
     proposal: api::LifecycleStatement,
@@ -500,6 +500,187 @@ fn submit_lifecycle(
     assert_eq!(
         submitted.disposition,
         Some(api::LifecycleDisposition::Selected)
+    );
+}
+
+#[test]
+fn deleting_a_forward_source_removes_its_preview_from_the_open_destination() {
+    let fixture = Fixture::new(3);
+    let paths = fixture.state("forward-deletion");
+    let daemon = fixture.start(&paths);
+    let source = daemon.create("Original notes");
+    let destination = daemon.create("Discussion");
+    let guest = fixture.state("forward-reader");
+    let reader = fixture.start(&guest);
+    let endpoint = reader
+        .call_as::<api::Status>(&Request::Status)
+        .unwrap()
+        .endpoint;
+    daemon.share(&reader, &source);
+    reader.send(&source, "Joined", &[]);
+    let message = daemon.send(&source, "Content only in the source", &[]);
+    let preview: api::ChannelArchivePreview = daemon
+        .call_as(&Request::ChannelArchivePreview {
+            channel: source.clone(),
+            accept_partial: false,
+            wait_ms: 0,
+        })
+        .unwrap();
+    let late = daemon.send(&source, "Outside the archive cut", &[]);
+    for (id, comment) in [(&message, "Keep this comment"), (&late, "Another comment")] {
+        daemon
+            .call(&Request::MessageForward {
+                channel: destination.clone(),
+                sub: None,
+                from: source.clone(),
+                message: id.clone(),
+                text: comment.into(),
+                mentions: vec![],
+                idem: None,
+            })
+            .unwrap();
+    }
+    let stale: api::Message = daemon
+        .call_as(&Request::MessageFetch {
+            include_ignored: false,
+            channel: source.clone(),
+            message: late.clone(),
+            wait_ms: Some(0),
+        })
+        .unwrap();
+    let mut screen = Screen::new(&paths);
+    screen.until("Connected");
+    screen.chat.select(Stream::main(destination.clone()));
+    screen.until("Keep this comment");
+    screen.until("Content only in the source");
+    screen.until("Outside the archive cut");
+    let root = screen
+        .chat
+        .app
+        .timeline
+        .page
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .find(|message| message.text == "Another comment")
+        .unwrap()
+        .id
+        .clone();
+    screen.chat.open_thread(root, false, None);
+    screen.wait_for("the forwarded message in both timelines", |screen| {
+        (screen
+            .labels
+            .iter()
+            .filter(|(text, _)| text.contains("Outside the archive cut"))
+            .count()
+            == 2)
+            .then_some(())
+    });
+    let late_key = (source.clone(), late);
+    let old_serial = screen.chat.lookup_serial;
+    let listed = screen.chat.app.workspace.clone().unwrap();
+    let mut missing = listed.clone();
+    missing.channels.retain(|held| held.channel != source);
+    screen
+        .chat
+        .handle(crate::daemon::Event::Workspace(Box::new(Ok(missing))));
+    assert_eq!(
+        crate::forward::get(&screen.ctx, &late_key),
+        Some(crate::forward::Original::Unreadable)
+    );
+    screen
+        .chat
+        .handle(crate::daemon::Event::Workspace(Box::new(Ok(listed))));
+    let pending = crate::forward::get(&screen.ctx, &late_key);
+    assert!(matches!(
+        pending,
+        Some(crate::forward::Original::Loading(_))
+    ));
+    screen.chat.handle(crate::daemon::Event::Original(
+        old_serial,
+        late_key.clone(),
+        Ok(Box::new(stale.clone())),
+    ));
+    assert_eq!(crate::forward::get(&screen.ctx, &late_key), pending);
+    screen.until("Outside the archive cut");
+    submit_lifecycle(
+        &daemon,
+        &paths,
+        preview.proposal.unwrap(),
+        Some(&preview.boundary),
+    );
+    screen.until("Forwarded from a conversation you cannot read");
+    screen.until("Content only in the source");
+    // A read started before the cut must not put the excluded text back.
+    screen.chat.handle(crate::daemon::Event::Original(
+        old_serial,
+        late_key.clone(),
+        Ok(Box::new(stale)),
+    ));
+    assert_eq!(
+        crate::forward::get(&screen.ctx, &late_key),
+        Some(crate::forward::Original::Unreadable)
+    );
+    screen.paint(Vec::new());
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(label, _)| label.contains("Outside the archive cut"))
+    );
+    let proposal = daemon
+        .call_as(&Request::ChannelDeletePrepare {
+            channel: source.clone(),
+        })
+        .unwrap();
+    submit_lifecycle(&daemon, &paths, proposal, None);
+    screen.wait_for("the source to leave the workspace", |screen| {
+        (!screen
+            .chat
+            .app
+            .channels()
+            .iter()
+            .any(|held| held.channel == source))
+        .then_some(())
+    });
+    daemon.until(
+        &Request::ChannelLifecycleStatus {
+            channel: source.clone(),
+        },
+        "the peer to report the selected deletion proof",
+        |status| {
+            status["proof_peers"]
+                .as_array()
+                .is_some_and(|peers| peers.iter().any(|peer| peer == &endpoint))
+        },
+    );
+    let key = (source, message);
+    assert!(!matches!(
+        crate::forward::get(&screen.ctx, &key),
+        Some(crate::forward::Original::Held { .. })
+    ));
+    screen.wait_for("all original quotes to be unavailable", |screen| {
+        (screen
+            .labels
+            .iter()
+            .filter(|(label, _)| label.contains("Forwarded from a conversation you cannot read"))
+            .count()
+            == 3)
+            .then_some(())
+    });
+    assert_eq!(screen.chat.app.stream, Some(Stream::main(destination)));
+    assert!(
+        screen
+            .labels
+            .iter()
+            .any(|(label, _)| label.contains("Keep this comment"))
+    );
+    assert!(
+        !screen
+            .labels
+            .iter()
+            .any(|(label, _)| label.contains("Content only in the source"))
     );
 }
 
@@ -723,4 +904,5 @@ fn the_channel_window_prepares_drafts_and_confirms_signed_closure_for_the_exact_
     );
     screen.click("Refresh status");
     screen.until("Local purge complete");
+    screen.until("No recent reports for this proof at last refresh.");
 }

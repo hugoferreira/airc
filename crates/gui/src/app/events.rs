@@ -73,6 +73,7 @@ impl Chat {
     /// Declares what the worker keeps fresh for the current view.
     pub(super) fn poll(&mut self) {
         self.poll_guide();
+        self.check_remote_deletions();
         let Some(worker) = &self.worker else {
             return;
         };
@@ -294,6 +295,7 @@ impl Chat {
                             self.restore_drafts(&workspace.identity.identity);
                         }
                         if !self.app.online {
+                            self.remote_channels_changed();
                             self.page_poll.invalidate();
                             self.group_poll.invalidate();
                             self.detail_poll.invalidate();
@@ -310,6 +312,7 @@ impl Chat {
                             .as_ref()
                             .is_none_or(|old| old.channels != workspace.channels);
                         if channels_changed {
+                            self.remote_channels_changed();
                             self.activity_poll.invalidate();
                         }
                         let current = self.app.stream.as_ref().and_then(|stream| {
@@ -325,7 +328,7 @@ impl Chat {
                             .is_some_and(|proof| {
                                 previous.and_then(|held| held.archive_proof.as_ref()) != Some(proof)
                             });
-                        self.app.workspace = Some(workspace);
+                        let old = self.app.workspace.replace(workspace);
                         if vanished {
                             self.clear_closed_history();
                             self.set_stream(None);
@@ -333,6 +336,8 @@ impl Chat {
                             self.clear_closed_history();
                             self.group_poll.invalidate();
                             self.detail_poll.invalidate();
+                        } else if channels_changed {
+                            self.refresh_forward_sources(old.as_ref().map_or(&[], |w| &w.channels));
                         }
                         self.refresh_deleted_countdowns();
                         self.app.refresh_forge(&self.ctx);
@@ -402,8 +407,8 @@ impl Chat {
                                 self.app.rebuild_sidebar();
                             }
                         }
-                        self.request_originals(&page.items);
                         self.app.timeline.accept_with_activity(page, activity);
+                        self.request_originals();
                     }
                     Err(airc_api::client::Error::Api(error))
                         if matches!(key.anchor, Anchor::Detached(_))
@@ -448,15 +453,9 @@ impl Chat {
                 };
                 match result {
                     Ok(page) if page.sub == key.stream.sub => {
-                        let wanted = crate::forward::unknown(
-                            &self.ctx,
-                            std::iter::once(&page.root).chain(&page.replies),
-                        );
                         thread.accept(*page);
                         let notice = thread.activity.take();
-                        for wanted in wanted {
-                            self.lookup(Query::Original(wanted));
-                        }
+                        self.request_originals();
                         if let Some(notice) = notice {
                             self.lookup(Query::ActivityRead(notice));
                         }
@@ -715,9 +714,12 @@ impl Chat {
                         .mark_timeline_layout(crate::message::LayoutUpdate::Saved(&changed));
                 }
             }
+            Event::Deletions(target, deleted) => self.finish_remote_deletions(target, deleted),
             Event::CountdownDeleted(channel) => {
                 self.remember_deleted_channel(channel);
-                self.save_countdowns();
+                if self.remote.is_none() {
+                    self.save_countdowns();
+                }
             }
             Event::Countdown(channel, message, read) => {
                 self.refresh_deleted_countdowns();
@@ -738,7 +740,12 @@ impl Chat {
                 }
                 self.save_countdowns();
             }
-            Event::Original(key, result) => {
+            Event::Original(serial, key, result) => {
+                if crate::forward::get(&self.ctx, &key)
+                    != Some(crate::forward::Original::Loading(serial))
+                {
+                    return;
+                }
                 let original = match result {
                     Ok(message) if !message.text.is_empty() || message.forwarded.is_some() => {
                         let location = self
@@ -926,11 +933,60 @@ impl Chat {
         self.history(Anchor::Latest);
     }
 
-    /// Asks for the originals that forwards among `messages` name, once
-    /// each.
-    fn request_originals(&self, messages: &[airc_api::api::Message]) {
-        for key in crate::forward::unknown(&self.ctx, messages) {
-            self.lookup(Query::Original(key));
+    /// A source can close while the destination page and thread stay unchanged.
+    fn refresh_forward_sources(&mut self, previous: &[airc_api::api::Channel]) {
+        fn boundaries(channels: &[airc_api::api::Channel]) -> HashMap<&str, &Option<String>> {
+            channels
+                .iter()
+                .map(|held| (held.channel.as_str(), &held.archive_proof))
+                .collect()
+        }
+        let old = boundaries(previous);
+        let current = boundaries(self.app.channels());
+        if old != current
+            && crate::forward::forget_sources(&self.ctx, |source| {
+                old.get(source) != current.get(source)
+            })
+        {
+            self.reload_forwards();
+        }
+    }
+
+    pub(super) fn forget_deleted_forwards(&mut self) {
+        if crate::forward::forget_sources(&self.ctx, |source| self.channel_deleted(source)) {
+            self.reload_forwards();
+        }
+    }
+
+    fn reload_forwards(&mut self) {
+        // Discard rendered quotes too, including rows outside the viewport.
+        self.app.timeline.invalidate_layout();
+        if let Some(thread) = &mut self.app.thread {
+            thread.timeline.invalidate_layout();
+        }
+        self.request_originals();
+    }
+
+    fn request_originals(&mut self) {
+        let pages = self.app.timeline.page.iter().chain(
+            self.app
+                .thread
+                .iter()
+                .filter_map(|thread| thread.timeline.page.as_ref()),
+        );
+        self.lookup_serial += 1;
+        for key in crate::forward::unknown(
+            &self.ctx,
+            pages.flat_map(|page| &page.items),
+            self.lookup_serial,
+        ) {
+            if !self.channel_deleted(&key.0)
+                && self.app.channels().iter().any(|held| held.channel == key.0)
+            {
+                self.lookup(Query::Original(self.lookup_serial, key));
+            } else {
+                crate::forward::store(&self.ctx, key, crate::forward::Original::Unreadable);
+            }
         }
     }
 }

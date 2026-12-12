@@ -369,6 +369,12 @@ fn lifecycle_out(core: &Core, channel: &ChannelId) -> Result<api::ChannelLifecyc
         proof: status
             .selected
             .map(|(_, proof)| text::hex(&proof.digest.bytes)),
+        proof_peers: status.selected.map_or_else(Vec::new, |(_, proof)| {
+            core.node
+                .lifecycle_proof_peers(proof, now())
+                .map(text::peer)
+                .collect()
+        }),
         awaiting_history: status
             .pending_archive
             .map(|proof| text::hex(&proof.digest.bytes)),

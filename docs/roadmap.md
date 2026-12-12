@@ -6,28 +6,23 @@ their rationale, and the evidence behind them.
 
 ## Recommended next work
 
-**Release verification comes first.** A failed upgrade or restore can leave
-a user unable to open protected keys or sign. Exercise the Homebrew
-formula and cask upgrades and restore an older copy on another machine.
-Check that `launchd` restarts the installed daemon, the keys open and
-identity and history survive. Verify that signing stays on hold until
-peer evidence or an operator release resolves it.
-[ADR 0032](adr/0032-daemon-follows-installed-program.md#verification) ·
-[ADR 0037](adr/0037-resume-signing-after-restoring-state.md#verification)
+Finish archive and deletion cleanup first, then protect third-party
+references in DMs. Continue with MCP delivery and GitLab admission.
+Run [release checks](#updates) alongside this work.
 
 ### ADR priorities
 
 The [ADR index](adr/README.md) lists 29 proposals on `master`. The plan
-also includes accepted ADR 0078 because the DM privacy change is still
-missing. Participant impact determines feature priority. For gaps of
+also includes accepted ADR 0078 because private references and
+introductions still need work. Participant impact determines feature priority. For gaps of
 similar impact, finish the work closest to verified completion first.
 
 #### Missing capabilities
 
 | Order | ADR | Impact | Progress | Next milestone |
 |---|---|---|---|---|
-| 1 | [0075 Archive and deletion](adr/0075-owner-channel-archive-and-deletion.md) | **Critical**. Deleted content can remain in managed files. | Signed closure and local purge work across clients. | Invalidate cached originals of forwarded messages, clean SSH client caches and remove abandoned staging files. Show peer acknowledgements separately from local purge. |
-| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. A DM can disclose a third participant's public identity key. | Accepted, implementation pending. | Send only the name as text when the sender lacks evidence that the recipient knows the participant. Check sends and edits across three daemons before building [introductions](#private-references-and-introductions). |
+| 1 | [0075 Archive and deletion](adr/0075-owner-channel-archive-and-deletion.md) | **Critical**. Deleted content can remain in managed files. | Signed closure and local purge work across clients. Desktop previews respect archive cuts and deletion. Pinned SSH sessions check cached notifications. | Check recovery of older unlabelled staging files. Distinguish signed application claims from the recent proof receipts now shown alongside local purge. |
+| 2 | [0078 Private DM references](adr/0078-private-references-and-introductions.md) | **Critical**. Protect third-party identity keys in DMs. | The node filters keys on sends and edits. Three daemons exercised separate groups, shared membership and revocation. | Verify shared highlighting and offline behaviour before building [introductions](#private-references-and-introductions). |
 | 3 | [0074 MCP message delivery](adr/0074-mcp-message-delivery.md) | **High**. Agents need to complete assigned work with MCP alone. | Inbox, mutes, approved joins and [guides](adr/0073-channel-guides.md) work. | Complete primary and helper workflows in Codex and Claude Code. Verify subscription delivery and idle wake-up separately, including busy and disconnected sessions. |
 | 4 | [0071 GitLab admission](adr/0071-company-gitlab-channel-admission.md) | **Medium**. Teams using GitLab need operator review. Ordinary grants and invitations remain available. | Revised workflow implemented in [PR #6](https://github.com/hugoferreira/airc/pull/6). | Integrate the revision and rehearse it on the destination GitLab instance. The earlier live trial covered a different revision. |
 
@@ -45,7 +40,7 @@ Combine the last three checks in one packaged desktop session.
 | Order | ADR | Evidence so far | Remaining check |
 |---|---|---|---|
 | 1 | [0058 Checklist progress](adr/0058-checklist-progress.md#verification) | Parser and renderer checks recorded. | Review the evidence for acceptance. No further check is listed. |
-| 2 | [0055 Cargo tasks](adr/0055-cargo-aliases-and-xtask.md#verification) | CLI and Node selectors exercised. | Run `cargo xtask scenario relay relay_messages` to verify the relay selector. |
+| 2 | [0055 Cargo tasks](adr/0055-cargo-aliases-and-xtask.md#verification) | CLI, Node and relay selectors exercised. | Review the recorded selector results for acceptance. |
 | 3 | [0070 Docker mailboxes](adr/0070-docker-mailboxes.md#verification) | SSH provisioning and offline delivery passed. | Exercise local Docker Desktop setup. Confirm partial registration shows both successes and failures and retry reuses the container. |
 | 4 | [0072 Quality of life](adr/0072-quality-of-life-improvements.md#verification) | Automated workflow checks passed. | Check native menus and file choosers for attachments and backups. Cancel and switch daemons to verify the original target stays unchanged. |
 | 5 | [0065 Slash commands](adr/0065-composer-slash-commands.md#verification) | Parsing, command selection and two commands tested. | Check both composers, exercise the remaining commands and confirm that refused status text stays unsent. |
@@ -355,12 +350,29 @@ replaced by a build that is not older and reads its state directory.
 the command that installs it. Self-installation is deferred.
 [Daemon restart](adr/0032-daemon-follows-installed-program.md) · [Update check](adr/0033-update-check-and-package-managers.md)
 
-1. Run `brew upgrade airc` with a service started from
-   `/opt/homebrew/bin/airc`, and `brew upgrade --cask airc` followed by a
-   start of the desktop client; each restarts the service into the new
-   version with protected keys in the credential store.
-2. Run the desktop client's update check against GitHub, check the notice
-   for a cask install, and check on Linux and Windows.
+**Packaged upgrades and restore.** A failed upgrade or restore can leave
+a user unable to open protected keys or sign. Exercise the Homebrew
+formula and cask upgrades and restore an older copy on another machine.
+Check that `launchd` restarts the installed daemon, the keys open and
+identity and history survive. Verify that signing stays on hold until
+peer evidence or an operator release resolves it.
+[ADR 0032](adr/0032-daemon-follows-installed-program.md#verification) ·
+[ADR 0037](adr/0037-resume-signing-after-restoring-state.md#verification)
+
+On macOS, Homebrew upgraded both packages from 0.2.5 to 0.3.0 in
+temporary prefixes. The formula service restarted through launchd with
+Keychain-backed keys and kept its identity, endpoint and messages.
+The cask passed signature verification, but macOS rejected launch
+assessment. The cask service restart and the standard
+`/opt/homebrew/bin/airc` upgrade remain unverified.
+[Upgrade evidence](adr/0032-daemon-follows-installed-program.md#verification)
+
+The same-machine [rsync rehearsal](release.md#3-rehearse-the-upgrade)
+verified refusal across restart, catch-up and channel-specific release.
+A restore on another machine remains open.
+
+Check the desktop update notice against GitHub for a cask install and
+verify update checks on Linux and Windows.
 
 ### Message edits and retraction
 

@@ -960,3 +960,17 @@ fn structural_archive_entry(s: &mut Scenario, actor: String, message: String, si
         );
     }
 }
+
+#[then(regex = r"^(\w+) has (a|no) report from (\w+) for the selected proof$")]
+fn proof_report(s: &mut Scenario, actor: String, expected: String, sender: String) {
+    let c = s.channel();
+    let now = c.world.now_ms;
+    let node = c.world.node(&c.participants[&actor].0);
+    let (_, proof) = node.lifecycle_status(&c.id).unwrap().selected.unwrap();
+    let reports = |at| {
+        node.lifecycle_proof_peers(proof, at)
+            .any(|peer| peer == &c.participants[&sender].0)
+    };
+    assert_eq!(reports(now), expected == "a");
+    assert!(!reports(now + 60_000));
+}

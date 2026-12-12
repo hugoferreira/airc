@@ -34,7 +34,7 @@ impl EditForm {
                 channel: self.channel.clone(),
                 message: self.message.clone(),
                 text: text.to_owned(),
-                mentions: crate::mention::mentioned(text, &self.people),
+                mentions: crate::mention::mentioned(text, &self.people, &self.channel),
                 idem: None,
             }),
         )

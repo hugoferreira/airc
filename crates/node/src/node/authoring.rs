@@ -3,7 +3,7 @@
 use airc_crypto::PublicKey;
 use airc_proto::{
     AclOp, Body, Chain, ChannelId, DETACHABLE_ENVELOPE_VERSION, Detachable, Envelope, IdemKey,
-    MsgId, Sealed, Slot, limits,
+    MentionTarget, MsgId, Sealed, Slot, limits,
 };
 
 use super::{Error, Node, Reject};
@@ -69,12 +69,14 @@ impl Node {
     /// Writes a body in the main channel or one open sub-channel.
     ///
     /// Tagged messages with addressees also write a control notice.
+    /// In a DM a third participant's identity is included only if all three
+    /// are current members of one open group. Text stays unchanged.
     pub fn author_in(
         &mut self,
         me: &PublicKey,
         channel: &ChannelId,
         sub: Option<&MsgId>,
-        body: Body,
+        mut body: Body,
         idem: Option<IdemKey>,
         now_ms: u64,
     ) -> crate::Result<MsgId> {
@@ -95,6 +97,7 @@ impl Node {
         if !matches!(body, Body::Acl(_))
             && let Some(to) = self.direct_peer(me, channel)
         {
+            self.private_references(me, &to, channel, &mut body)?;
             self.direct_key(me, channel, &to, None, now_ms)?;
         }
         let mut draft = self.draft(me, channel, DraftKind::Next)?;
@@ -155,6 +158,52 @@ impl Node {
             self.accept_local(channel, second)?;
         }
         Ok(id)
+    }
+
+    /// Use only local membership evidence. Looking up a third party on the
+    /// recipient's daemon would itself reveal the reference.
+    fn private_references(
+        &mut self,
+        me: &PublicKey,
+        peer: &PublicKey,
+        channel: &ChannelId,
+        body: &mut Body,
+    ) -> crate::Result<()> {
+        let (text, mentions) = match body {
+            Body::Chat { content, .. }
+            | Body::Forward { content, .. }
+            | Body::Request { content, .. }
+            | Body::Progress { content, .. }
+            | Body::Result { content, .. } => (&content.text, &mut content.mentions),
+            Body::Edit { text, mentions, .. } => (&*text, mentions),
+            _ => return Ok(()),
+        };
+        if mentions.is_empty() {
+            return Ok(());
+        }
+        // Filtering must not turn malformed spans or oversized lists into valid input.
+        airc_proto::validate_text(channel.suite(), text, mentions)?;
+        let mut shared = None;
+        mentions.retain(|mention| match &mention.target {
+            MentionTarget::Everyone => true,
+            MentionTarget::Owner(_) => false,
+            MentionTarget::Identity(key) if key == me || key == peer => true,
+            MentionTarget::Identity(key) => {
+                let groups = shared.get_or_insert_with(|| {
+                    let mut groups: Vec<_> = self
+                        .lifecycle_open_channels()
+                        // A certified cutover leaves the predecessor's ACL
+                        // readable, but ends its current membership.
+                        .filter(|id| !id.is_direct() && !self.channels[*id].is_closed())
+                        .cloned()
+                        .collect();
+                    groups.retain(|id| self.has_member(id, me) && self.has_member(id, peer));
+                    groups
+                });
+                groups.iter().any(|id| self.has_member(id, key))
+            }
+        });
+        Ok(())
     }
 
     fn seal_body(

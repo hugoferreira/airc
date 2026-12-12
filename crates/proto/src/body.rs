@@ -8,6 +8,7 @@ use crate::{
 };
 
 mod validate;
+pub use validate::validate_text;
 
 const GENESIS_DOMAIN: &str = "airc/channel/v1";
 const ATTACHMENT_DOMAIN: &[u8] = b"airc/attachment/v1";

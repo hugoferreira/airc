@@ -66,6 +66,7 @@ The documents that state the rules are linked from each section.
 | Lifecycle draft | An exact lifecycle statement with the public genesis, any archive boundary, and authority evidence available for signing | `LifecycleDraft` |
 | Lifecycle proof | Versioned evidence for a lifecycle statement, with the public genesis, required approvals, authority paths, and archive heads when present | `LifecycleProof`, `LifecycleEvidence`, `airc channel lifecycle-certify`, `channel_lifecycle_submit` |
 | Lifecycle exchange | Bounded delivery of a selected proof to an authenticated group peer, with durable acknowledgement before archived history transfer | `LifecycleExchange`, `LifecycleProofRef` |
+| Proof peers | Authenticated endpoints reporting the selected lifecycle proof in the last minute | `lifecycle_proof_peers`, `proof_peers` |
 | Lifecycle receipt | Journaled evidence of a received lifecycle proof, its selected decision or pending archive, and authority changes local to the group | `Stored::LifecycleReceipt`, `prepare_lifecycle_receipt`, `restore_journal`, `channel_lifecycle_status` |
 | Lifecycle approval | The signature of a claimed creating owner or permanent observer over a statement and the authority head it recognizes | `LifecycleApproval`, `LifecycleApprover`, `LifecycleAuthorityHead`, `airc channel lifecycle-approve` |
 | Lifecycle seat transfer | Both seat keys' detached consent to move lifecycle authority along a named group rotation | `LifecycleSeatTransfer`, `SeatTransferStatement` |
@@ -109,7 +110,7 @@ The documents that state the rules are linked from each section.
 | Rekey | The ACL operation that starts an epoch or delivers earlier keys | `Rekey` |
 | Fork proof | Two different envelopes at one channel, author, and sequence: a transferable proof that voids the author's log from there | `Wire::Fork` |
 | Mention, thread, reaction | An entry addressed to an identity, a reply chain, and an emoji on an entry | `Mention`, `thread`, `Reaction` |
-| Participant reference | A third participant named in a DM without addressing them | [ADR 0078](adr/0078-private-references-and-introductions.md), unimplemented |
+| Participant reference | A third participant named in a DM without addressing them | [DM references](protocol.md#mentions) |
 | Introduction | A request to connect two participants who each choose whether to exchange contacts | [ADR 0078](adr/0078-private-references-and-introductions.md), unimplemented |
 | Private identity | An independent identity and profile used for one relationship | [ADR 0078](adr/0078-private-references-and-introductions.md), unimplemented |
 | Activity | What addresses an identity across channels: direct entries, mentions, threads, tasks, reactions | `ActivityKind`, `activity_list` |

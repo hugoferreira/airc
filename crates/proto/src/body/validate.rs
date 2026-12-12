@@ -140,7 +140,7 @@ impl Body {
 
 /// Checks text and its mentions in `suite`: sizes, spans, and suite tags.
 /// A chat's content and an edit's new text share these checks.
-pub(crate) fn validate_text(suite: SuiteId, text: &str, mentions: &[Mention]) -> Result<()> {
+pub fn validate_text(suite: SuiteId, text: &str, mentions: &[Mention]) -> Result<()> {
     check_max("text", limits::MAX_TEXT_BYTES, text.len())?;
     check_max("mentions", limits::MAX_MENTIONS, mentions.len())?;
     let mut cursor = 0usize;

@@ -1897,7 +1897,7 @@ source: crates/cli/tests/mcp.rs
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "description": "Returns a group's durable local decision, pending archive, and local purge status. Use the group token after deletion. Primary identity only.",
+      "description": "Returns a group's durable local decision, pending archive, local purge status and recent peer reports of proof receipt. Receipt cannot establish application or erasure. Use the group token after deletion. Primary identity only.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

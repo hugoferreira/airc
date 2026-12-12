@@ -81,6 +81,22 @@ impl Transfers {
 }
 
 impl Node {
+    /// Authenticated endpoints that recently reported holding this exact
+    /// proof. A peer may still be awaiting history. The report says nothing
+    /// about application or erasure and expires with the exchange cache.
+    pub fn lifecycle_proof_peers<'a>(
+        &'a self,
+        proof: &'a LifecycleProofRef,
+        now_ms: u64,
+    ) -> impl Iterator<Item = &'a PeerId> {
+        self.lifecycle_transfers.known.iter().filter_map(
+            move |((peer, channel), (digest, expires))| {
+                (channel == &proof.channel && digest == &proof.digest && now_ms < *expires)
+                    .then_some(peer)
+            },
+        )
+    }
+
     /// Takes the next downloaded proof or pending archive whose history changed.
     /// The driver commits any accepted receipt before restoring it to the node.
     pub fn take_lifecycle_candidate(&mut self) -> Option<(ChannelId, Vec<u8>)> {

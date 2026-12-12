@@ -6958,6 +6958,13 @@ source: crates/cli/tests/cli/output.rs
             "null"
           ]
         },
+        "proof_peers": {
+          "description": "Endpoints reporting the selected proof within the last minute.\nThese are reports of receipt only. No peer erasure is established.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "purge": {
           "$ref": "#/$defs/LifecyclePurge",
           "description": "Local deletion reclamation state."
@@ -9273,6 +9280,13 @@ source: crates/cli/tests/cli/output.rs
                 "string",
                 "null"
               ]
+            },
+            "proof_peers": {
+              "description": "Endpoints reporting the selected proof within the last minute.\nThese are reports of receipt only. No peer erasure is established.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "purge": {
               "$ref": "#/$defs/LifecyclePurge",
@@ -14151,6 +14165,10 @@ source: crates/cli/tests/cli/output.rs
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "private_dm_references": {
+          "description": "This daemon filters third-party DM references against local membership.",
+          "type": "boolean"
         },
         "relays": {
           "description": "Relays the endpoint listens on.",

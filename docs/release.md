@@ -107,6 +107,12 @@ python3 scripts/release-upgrade.py \
   --mixed compatible
 ```
 
+Add `--restore-rsync` to exercise a stale restore on the same machine.
+The rehearsal copies stopped state, writes a later entry, and reopens
+the older copy with the original author offline. It checks signing
+refusal across restart, catches up from one peer and releases only the
+fixture channel after comparing the expected chat messages.
+
 Use distinct disposable state for any additional release-specific checks.
 The rehearsal covers a two-peer classic channel on loopback. Desktop
 settings, credential-store keys, service replacement, and relay behaviour

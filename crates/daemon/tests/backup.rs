@@ -454,6 +454,12 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     fs::write(history.join("live.archive"), &live_archive).unwrap();
     let stage = history.join(".tmpaBc123");
     fs::write(&stage, &part).unwrap();
+    let saved_stage = source.dir.join(".airc-daemon-aBc123");
+    let desktop_stage = source.dir.join(".airc-desktop-abC987");
+    let unrelated = source.dir.join(".tmpaBc123");
+    for file in [&saved_stage, &desktop_stage, &unrelated] {
+        fs::write(file, b"interrupted write").unwrap();
+    }
     let unreadable = history.join("needs-repair.archive");
     fs::write(&unreadable, b"damaged import").unwrap();
 
@@ -554,25 +560,38 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     }
     assert!(!blocked.exists());
     fs::remove_file(unreadable).unwrap();
+    assert!(
+        desktop_stage.exists(),
+        "desktop writer still holds its lock"
+    );
     drop(desktop_lock);
     let recovered = directory.path().join("recovered");
-    let reply = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        loop {
-            match client::call(&source, &request(&recovered)).await {
-                Ok(response) => break response,
-                Err(client::Error::Api(error)) if error.code == "history_purge_pending" => {
-                    assert!(!recovered.exists());
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let admitted = |recovered: PathBuf| {
+        let source = &source;
+        async move {
+            tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                loop {
+                    match client::call(source, &request(&recovered)).await {
+                        Ok(response) => break response,
+                        Err(client::Error::Api(error)) if error.code == "history_purge_pending" => {
+                            assert!(!recovered.exists());
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                        Err(error) => panic!("unexpected backup error: {error}"),
+                    }
                 }
-                Err(error) => panic!("unexpected backup error: {error}"),
-            }
+            })
+            .await
+            .unwrap()
         }
-    })
-    .await
-    .unwrap();
+    };
+    let reply = admitted(recovered.clone()).await;
     let reply: api::Backup = serde_json::from_value(reply).unwrap();
     assert_eq!(reply.journal_version, Some(airc_store::VERSION));
     assert!(!stage.exists());
+    assert!(!saved_stage.exists());
+    assert!(!desktop_stage.exists());
+    assert_eq!(fs::read(unrelated).unwrap(), b"interrupted write");
     assert!(!history.join("deleted.archive").exists());
     assert!(!history.join("deleted-manifest.archive").exists());
     assert!(!history.join("deleted.part").exists());
@@ -591,7 +610,7 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
         live_archive
     );
     let desktop = fs::read_to_string(restored.gui_settings()).unwrap();
-    assert!(desktop.contains("version: 14"));
+    assert!(desktop.contains("version: 15"));
     assert!(desktop.contains("deleted_local_channels:"));
     assert!(!desktop.contains("retired countdown"));
     for text in ["live countdown", "personal countdown", "remote countdown"] {
@@ -667,6 +686,15 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
         client::Error::Api(error) => assert_eq!(error.code, "deleted_channel"),
         error => panic!("expected the deleted group refusal, got {error}"),
     }
+    // A stage restored after a successful sweep must restart reclamation.
+    fs::write(&saved_stage, b"restored stage").unwrap();
+    assert!(matches!(
+        client::call(&source, &request(&blocked)).await,
+        Err(client::Error::Api(error)) if error.code == "history_purge_pending"
+    ));
+    assert!(!blocked.exists());
+    admitted(directory.path().join("retried")).await;
+    assert!(!saved_stage.exists());
     daemon.stop().await;
     let stopped = directory.path().join("stopped");
     assert_eq!(backup(&source, &stopped).unwrap().files, reply.files);
@@ -690,6 +718,16 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     ));
     assert!(!blocked.exists());
     fs::write(source.gui_settings(), desktop).unwrap();
+
+    for file in [&saved_stage, &desktop_stage] {
+        fs::write(file, b"interrupted write").unwrap();
+        assert!(matches!(
+            backup(&source, &blocked),
+            Err(BackupError::PurgePending)
+        ));
+        assert!(!blocked.exists());
+        fs::remove_file(file).unwrap();
+    }
 
     // A managed part may survive by itself after an interrupted sweep.
     fs::write(history.join("deleted.part"), part).unwrap();

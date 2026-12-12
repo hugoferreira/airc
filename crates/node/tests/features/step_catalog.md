@@ -125,6 +125,7 @@ remains a separate step.
 
 | Keyword | Step or matcher | Binding |
 |---|---|---|
+| Then | `^(\w+) has (a\|no) report from (\w+) for the selected proof$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L964) |
 | When | `^(\w+) records received lifecycle evidence$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L377) |
 | When | `^(\w+) prepares receipt of "([^"]+)"$` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L499) |
 | When | `the prepared receipt is replayed after commit` | [Simulator](../sim/behaviour/gherkin/lifecycle.rs#L513) |

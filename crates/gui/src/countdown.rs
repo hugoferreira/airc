@@ -230,7 +230,14 @@ impl Watch {
         self.counted.retain(|(counted, _)| counted != countdown);
     }
 
-    /// Forgets live and ending countdowns of the retired local groups.
+    pub(crate) fn channels(&self) -> impl Iterator<Item = &str> {
+        self.counted
+            .iter()
+            .chain(&self.ending)
+            .filter_map(|(item, _)| item.channel.as_deref())
+    }
+
+    /// Forgets live and ending countdowns of the retired groups.
     pub(crate) fn forget_channels(&mut self, is_deleted: impl Fn(&str) -> bool) {
         let keep = |(countdown, _): &(Countdown, bool)| {
             !countdown.channel.as_deref().is_some_and(&is_deleted)
@@ -397,6 +404,15 @@ impl List {
         Self {
             rows: rows.collect(),
             chosen: None,
+        }
+    }
+
+    pub(crate) fn forget_channels(&mut self, deleted: impl Fn(&str) -> bool) {
+        let count = self.rows.len();
+        self.rows
+            .retain(|(item, _, _)| !item.channel.as_deref().is_some_and(&deleted));
+        if self.rows.len() != count {
+            self.chosen = None;
         }
     }
 

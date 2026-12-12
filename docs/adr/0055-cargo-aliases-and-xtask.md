@@ -78,5 +78,6 @@ ADR 0076 records subsequent selector checks for
 [CLI](0076-composable-behaviour-test-steps.md#first-pass-evidence)
 and [Node](0076-composable-behaviour-test-steps.md#second-pass-evidence).
 The [relay baseline](../node-behaviour-migration.md) used the environment
-selector directly. Verify the wrapper with
-`cargo xtask scenario relay relay_messages`.
+selector directly. On 2026-12-12 at `9b622be`,
+`cargo xtask scenario relay relay_messages` passed the relay scenario
+and all 14 steps on macOS.

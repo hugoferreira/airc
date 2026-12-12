@@ -132,7 +132,8 @@ pub(crate) fn check_purge(
     }
     let mut reclaimed = saved.clone();
     reclaimed.forget_channels(deleted);
-    if reclaimed != saved
+    if paths.has_daemon_stages()?
+        || reclaimed != saved
         || SubStore::has_channels(paths, deleted)?
         || state::signing::has_channels(paths, deleted)?
         || crate::history_files::has_deleted(&paths.history_archives(), deleted)?

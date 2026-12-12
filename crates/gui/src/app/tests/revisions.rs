@@ -389,3 +389,198 @@ fn the_update_question_is_asked_once_and_a_newer_release_shows_in_the_daemon_win
     screen.until("Restart needed: /Users/me/.local/bin/airc now holds AiRC 9.9.9.");
     owner_api.call(&Request::Stop).unwrap();
 }
+
+#[test]
+fn dm_references_recheck_shared_membership_for_sends_and_edits() {
+    let fixture = Fixture::new(4);
+    let alice = fixture.state("alice");
+    let bob = fixture.state("bob");
+    let charlie = fixture.state("charlie");
+    let a = fixture.start(&alice);
+    let b = fixture.start(&bob);
+    let c = fixture.start(&charlie);
+    let bob_key = Keys::public(&bob).unwrap().identity.to_string();
+    let charlie_key = Keys::public(&charlie).unwrap().identity.to_string();
+    let mut older = a.call(&Request::Status).unwrap();
+    assert_eq!(
+        older
+            .as_object_mut()
+            .unwrap()
+            .remove("private_dm_references"),
+        Some(true.into())
+    );
+    let mut automatic = vec![charlie_key.clone()];
+    crate::daemon::protect_dm_references(&serde_json::from_value(older).unwrap(), &mut automatic);
+    assert!(automatic.is_empty());
+    let ab = a.create("Alice and Bob");
+    a.share(&b, &ab);
+    let synced = |group: &str, text: &str| {
+        a.until(
+            &Request::MessageHistory {
+                channel: group.into(),
+                sub: None,
+                before: None,
+                include_ignored: false,
+                limit: Some(20),
+            },
+            text,
+            |page| {
+                page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["text"] == text)
+            },
+        );
+    };
+    b.send(&ab, "Bob joined", &[]);
+    synced(&ab, "Bob joined");
+    let ac = a.create("Alice and Charlie");
+    a.share(&c, &ac);
+    c.send(&ac, "Charlie joined", &[]);
+    synced(&ac, "Charlie joined");
+    let direct = a
+        .call_as::<api::Channel>(&Request::ChannelDirect {
+            identity: bob_key.clone(),
+        })
+        .unwrap()
+        .channel;
+    let message = a.send(&direct, "Ask @Charlie", &[&charlie_key, &bob_key]);
+    let revisions = Request::MessageRevisions {
+        channel: direct.clone(),
+        message: message.clone(),
+    };
+    let edit = |text: &str| {
+        a.call(&Request::MessageEdit {
+            channel: direct.clone(),
+            message: message.clone(),
+            text: text.into(),
+            mentions: vec![charlie_key.clone()],
+            idem: None,
+        })
+        .unwrap();
+    };
+    edit("Check with @Charlie");
+    let wait = |count| {
+        b.until(&revisions, "Bob's decrypted revisions", |reply| {
+            reply["items"]
+                .as_array()
+                .is_some_and(|items| items.len() == count)
+        })
+    };
+    wait(2);
+    let decoded: api::Revisions = b.call_as(&revisions).unwrap();
+    assert_eq!(decoded.items[0].mentions, std::slice::from_ref(&bob_key));
+    assert!(decoded.items[1].mentions.is_empty());
+    assert_eq!(decoded.items[1].text, "Check with @Charlie");
+    let mut reader = Screen::new(&bob);
+    reader.until("Connected");
+    reader.chat.select(Stream::main(direct.clone()));
+    reader.until("Check with @Charlie");
+    a.share(&c, &ab);
+    c.send(&ab, "All three", &[]);
+    synced(&ab, "All three");
+    edit("Now ask @Charlie");
+    wait(3);
+    let decoded: api::Revisions = b.call_as(&revisions).unwrap();
+    assert_eq!(
+        decoded.items[2].mentions,
+        std::slice::from_ref(&charlie_key)
+    );
+    reader.until("Now ask @Charlie");
+    let shared = a.send(&direct, "Update from @Charlie", &[&charlie_key]);
+    reader.until("Update from @Charlie");
+    let latest: api::Revisions = b
+        .call_as(&Request::MessageRevisions {
+            channel: direct.clone(),
+            message: shared.clone(),
+        })
+        .unwrap();
+    assert_eq!(latest.items[0].mentions, std::slice::from_ref(&charlie_key));
+    // Both keys are eligible, but the name alone selects neither.
+    let mut sender = Screen::new(&alice);
+    sender.until("Connected");
+    sender.chat.select(Stream::main(direct.clone()));
+    sender.until("Update from @Charlie");
+    let duplicate_names = |screen: &mut Screen| {
+        for key in [&bob_key, &charlie_key] {
+            screen.chat.app.names.insert(key.clone(), "Charlie".into());
+        }
+    };
+    duplicate_names(&mut sender);
+    let destination = crate::attachment::Destination {
+        stream: Stream::main(direct.clone()),
+        reply_to: None,
+    };
+    sender
+        .chat
+        .app
+        .drafts
+        .entry(destination.clone())
+        .or_default()
+        .text = "Ambiguous @Charlie".into();
+    sender
+        .chat
+        .compose(destination, crate::composer::Action::Send);
+    reader.until("Ambiguous @Charlie");
+    let ambiguous = reader
+        .chat
+        .app
+        .timeline
+        .page
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .find(|item| item.text == "Ambiguous @Charlie")
+        .unwrap();
+    assert!(ambiguous.mentions.is_empty());
+    let id = ambiguous.id.clone();
+    sender.until("Ambiguous @Charlie");
+    duplicate_names(&mut sender);
+    sender
+        .chat
+        .act(Action::Message(message::Action::Edit(id.clone())));
+    sender.until("Edit message");
+    let Content::Edit(form) = &mut sender.chat.app.modal.as_mut().unwrap().content else {
+        panic!("expected edit")
+    };
+    form.text = "Still ambiguous @Charlie".into();
+    sender.click("Save edit");
+    reader.until("Still ambiguous @Charlie");
+    let edits: api::Revisions = b
+        .call_as(&Request::MessageRevisions {
+            channel: direct.clone(),
+            message: id,
+        })
+        .unwrap();
+    assert_eq!(edits.items.len(), 2);
+    assert!(edits.items.iter().all(|item| item.mentions.is_empty()));
+
+    a.call(&Request::ChannelRevoke {
+        channel: ab,
+        identity: charlie_key.clone(),
+        idem: None,
+    })
+    .unwrap();
+    edit("Ask @Charlie later");
+    wait(4);
+    let decoded: api::Revisions = b.call_as(&revisions).unwrap();
+    assert!(decoded.items[3].mentions.is_empty());
+    let activity: api::ActivityPage = c
+        .call_as(&Request::ActivityList {
+            include_mutes: false,
+            kind: None,
+            unread_only: false,
+            query: None,
+            before: None,
+            limit: Some(100),
+        })
+        .unwrap();
+    assert!(
+        !activity
+            .items
+            .iter()
+            .any(|item| item.target.message == message || item.target.message == shared)
+    );
+}
