@@ -702,8 +702,9 @@ backup taken after purge retains the deletion and refuses reads. The
 member's running backup taken before deletion still supplies a message
 and a desktop countdown offline. After reconnecting to the restored owner,
 the member selects the same proof, refuses reads, completes local purge
-and removes the countdown. The owner observes the member's proof receipt
-and signed deletion claim separately. Reads remain closed after another restart.
+and removes the countdown. While the desktop settings lock blocks cleanup,
+the owner observes the member's proof receipt alone. After cleanup the
+owner also observes a signed deletion claim. Reads remain closed after another restart.
 Run `cargo xtask scenario daemon-lifecycle restore_deletion` to repeat it.
 The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
 generic temporary file containing old desktop settings stays outside

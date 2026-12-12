@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use airc_crypto::Digest;
+use airc_crypto::{Digest, PublicKey};
 use airc_net::PeerId;
 use airc_proto::lifecycle::{
     DeletionClaim, LifecycleAction, LifecycleExchange, LifecycleProof, LifecycleProofRef,
@@ -133,6 +133,7 @@ impl Node {
     pub fn send_deletion_claim(
         &mut self,
         channel: &ChannelId,
+        signer: &PublicKey,
         peers: &BTreeSet<PeerId>,
         now_ms: u64,
     ) {
@@ -142,11 +143,10 @@ impl Node {
         let Some(proof) = self.selected_deletion(channel) else {
             return;
         };
-        let Some((signer, local)) = self
-            .locals
-            .iter()
-            .find(|(key, _)| self.contacts.accepts_signing_key(key) && group.has_holder([*key]))
-        else {
+        if !self.contacts.accepts_signing_key(signer) || !group.has_holder([signer]) {
+            return;
+        }
+        let Some(local) = self.locals.get(signer) else {
             return;
         };
         let recipients: Vec<_> = peers

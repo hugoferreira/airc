@@ -904,5 +904,6 @@ fn the_channel_window_prepares_drafts_and_confirms_signed_closure_for_the_exact_
     );
     screen.click("Refresh status");
     screen.until("Local purge complete");
-    screen.until("No recent reports for this proof at last refresh.");
+    screen.until("No recent proof receipts at last refresh.");
+    screen.until("No recent signed deletion claims at last refresh.");
 }

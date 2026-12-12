@@ -87,16 +87,22 @@ fn status_text(status: &api::ChannelLifecycle) -> String {
     if status.purge != api::LifecyclePurge::None {
         description.push_str(&format!("\nLocal purge is {}", api::name(&status.purge)));
     }
-    if !status.proof_peers.is_empty() {
-        description.push_str("\nPeers reporting the selected proof in the last minute (application and erasure unverified)");
-        for peer in &status.proof_peers {
-            description.push_str("\n  ");
-            description.push_str(peer);
+    for (peers, heading) in [
+        (
+            &status.proof_peers,
+            "Peers reporting the selected proof in the last minute (application and erasure unverified)",
+        ),
+        (
+            &status.deletion_claim_peers,
+            "Peers with signed claims of applying this deletion in the last minute (erasure unverified)",
+        ),
+    ] {
+        if peers.is_empty() {
+            continue;
         }
-    }
-    if !status.deletion_claim_peers.is_empty() {
-        description.push_str("\nPeers claiming deletion application in the last minute (signed claims cannot establish erasure)");
-        for peer in &status.deletion_claim_peers {
+        description.push('\n');
+        description.push_str(heading);
+        for peer in peers {
             description.push_str("\n  ");
             description.push_str(&label(peer));
         }
@@ -414,4 +420,31 @@ fn write_proof(
             label(&file)
         ),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_legacy_proof_report_never_appears_as_a_signed_deletion_claim() {
+        let mut value = json!({
+            "channel": "group", "state": "deleted", "purge": "complete",
+            "proof": "ab", "proof_peers": ["aa"]
+        });
+        let legacy: api::ChannelLifecycle = serde_json::from_value(value.clone()).unwrap();
+        assert!(legacy.deletion_claim_peers.is_empty());
+        assert_eq!(serde_json::to_value(&legacy).unwrap(), value);
+        let receipt = "Channel group is deleted\nLocal purge is complete\nPeers reporting the selected proof in the last minute (application and erasure unverified)\n  aa";
+        assert_eq!(status_text(&legacy), receipt);
+
+        value["deletion_claim_peers"] = json!(["bb"]);
+        let current = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            status_text(&current),
+            format!(
+                "{receipt}\nPeers with signed claims of applying this deletion in the last minute (erasure unverified)\n  bb"
+            )
+        );
+    }
 }

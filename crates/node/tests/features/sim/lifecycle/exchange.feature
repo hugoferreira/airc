@@ -45,6 +45,11 @@ Feature: Exchange lifecycle decisions on authenticated group routes
     Then Alice has a report from Ben for the selected proof
     And the replica for Ben selects "deletion"
     And Alice has no deletion claim from Ben
+    When Ben sends Alice a signed deletion claim for another proof
+    And Ben sends Alice a signed deletion claim for another endpoint
+    And Ben sends Alice a signed deletion claim from the future
+    And Ben sends Alice a signed deletion claim that has expired
+    Then Alice has no deletion claim from Ben
     When Ben completes local purge and sends a deletion claim to Alice
     And the replicas synchronize
     Then Alice has a deletion claim from Ben

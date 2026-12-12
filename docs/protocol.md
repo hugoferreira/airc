@@ -882,7 +882,8 @@ Existing peers can ignore the frame. The encoding and meaning of `Known`
 stay unchanged.
 
 After journal and managed-state reclamation, the daemon periodically
-sends a claim on authenticated routes between current or former holders.
+signs with its primary holder identity and sends a claim on authenticated
+routes between current or former holders.
 The receiver requires a live transport binding for the signing holder
 on the sending endpoint and the same selected deletion proof. A claim
 from the future or at least one minute old is ignored. Replay cannot

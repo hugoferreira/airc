@@ -23,6 +23,7 @@ use crate::common::Daemon;
 struct Lifecycle {
     local: Local,
     restored_owner: Option<Daemon>,
+    desktop_lock: Option<std::fs::File>,
     channel: String,
     name: String,
     proof: Vec<u8>,
@@ -526,8 +527,10 @@ async fn before_reconnect(s: &mut Lifecycle) {
     );
 }
 
-#[when("the member reconnects to the restored owner")]
+#[when("the member reconnects to the restored owner with desktop cleanup blocked")]
 async fn reconnect(s: &mut Lifecycle) {
+    let lock = s.local.running().paths.dir.join("gui.yaml.lock");
+    s.desktop_lock = Some(airc_state::upgrade::lock(&lock).unwrap());
     let owner = Daemon::start(&Paths::at(s.local.directory.path().join("after"))).await;
     s.local
         .running()
@@ -543,9 +546,10 @@ async fn reconnect(s: &mut Lifecycle) {
     s.restored_owner = Some(owner);
 }
 
-#[then("the owner sees the member's proof receipt and signed deletion claim")]
-async fn peer_claim(s: &mut Lifecycle) {
-    let owner = s.restored_owner.take().unwrap();
+#[then(regex = r"^the owner sees the member's proof receipt (alone|and signed deletion claim)$")]
+async fn peer_claim(s: &mut Lifecycle, expected: String) {
+    let owner = s.restored_owner.as_ref().unwrap();
+    let applied = expected != "alone";
     let member = s.local.running().status().await.endpoint;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
@@ -555,8 +559,11 @@ async fn peer_claim(s: &mut Lifecycle) {
                 })
                 .await;
             assert_eq!(status.proof.as_deref(), Some(s.digest.as_str()));
-            if status.proof_peers.contains(&member) && status.deletion_claim_peers.contains(&member)
-            {
+            let claimed = status.deletion_claim_peers.contains(&member);
+            if !applied {
+                assert!(!claimed);
+            }
+            if status.proof_peers.contains(&member) && claimed == applied {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -564,7 +571,16 @@ async fn peer_claim(s: &mut Lifecycle) {
     })
     .await
     .expect("missing proof receipt or signed deletion claim");
-    owner.stop().await;
+    if applied {
+        s.restored_owner.take().unwrap().stop().await;
+    } else {
+        assert_eq!(s.status().await.purge, api::LifecyclePurge::Pending);
+    }
+}
+
+#[when("the member releases the desktop settings lock")]
+fn release_desktop(s: &mut Lifecycle) {
+    drop(s.desktop_lock.take().unwrap());
 }
 
 #[then("the member's countdown is gone")]

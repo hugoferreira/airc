@@ -81,8 +81,9 @@ impl Shared {
                     .filter(|channel| core.deletion_reclaimed(channel))
                     .cloned()
                     .collect();
+                let Core { node, identity, .. } = &mut *core;
                 for channel in reclaimed {
-                    core.node.send_deletion_claim(&channel, &peers, now());
+                    node.send_deletion_claim(&channel, &identity.public, &peers, now());
                 }
             }
             let Core {

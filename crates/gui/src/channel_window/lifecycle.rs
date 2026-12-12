@@ -267,7 +267,9 @@ impl Panel {
                     }
                 });
             }
-            if deleted && !status.deletion_claim_peers.is_empty() {
+            if deleted && status.deletion_claim_peers.is_empty() {
+                ui.label(caption("No recent signed deletion claims at last refresh."));
+            } else if deleted {
                 ui.collapsing(format!("Signed deletion claims at last refresh ({})", status.deletion_claim_peers.len()), |ui| {
                     ui.label(caption("These peers claimed to have applied this deletion in the preceding minute. Signed claims cannot establish erasure."));
                     for peer in &status.deletion_claim_peers {

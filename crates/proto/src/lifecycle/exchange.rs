@@ -235,7 +235,7 @@ mod tests {
                 },
                 DeletionClaim {
                     issued_ms: 11,
-                    ..claim.clone()
+                    ..claim
                 },
             ] {
                 let forged = Signed::<DeletionClaim>::from_parts(
