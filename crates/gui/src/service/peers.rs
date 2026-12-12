@@ -649,6 +649,53 @@ mod tests {
         );
     }
 
+    fn saved_address() -> String {
+        text::peer_addr(&PeerAddr {
+            peer: airc_net::PeerId(vec![0xab; 32]),
+            relays: vec![],
+            direct: vec!["192.0.2.230:51768".parse().unwrap()],
+        })
+    }
+
+    #[test]
+    fn narrow_peer_row_keeps_the_advertised_name_below_retry() {
+        let mut row = peer(api::PeerState::Unreachable);
+        row.peer = "ab".repeat(32);
+        row.addr = Some(saved_address());
+        row.name = Some(api::PeerName {
+            identity: "0001:aa".into(),
+            name: "Ada Lovelace at the Analytical Engine".into(),
+            name_source: api::NameSource::Advertised,
+        });
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360., 200.));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            peer_row(ui, &row, 0, true);
+        });
+        output.textures_delta.clear();
+        let visible = |label: &str| {
+            let mut matches = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    assert!(shape.clip_rect.contains_rect(rect));
+                    Some(rect)
+                }
+                _ => None,
+            });
+            let rect = matches.next().unwrap_or_else(|| panic!("Missing {label}"));
+            assert!(matches.next().is_none(), "Duplicate {label}");
+            rect
+        };
+        let retry = visible("Retry");
+        let name = visible("Ada Lovelace at the Analytical Engine · advertised, unverified");
+        assert!(name.top() >= retry.bottom());
+    }
+
     #[test]
     fn saved_address_shares_the_version_line_when_it_fits() {
         let mut row = peer(api::PeerState::Connected);
@@ -658,11 +705,7 @@ mod tests {
             sync: 10,
             envelope: 21,
         });
-        let address = text::peer_addr(&PeerAddr {
-            peer: airc_net::PeerId(vec![0xab; 32]),
-            relays: vec![],
-            direct: vec!["192.0.2.230:51768".parse().unwrap()],
-        });
+        let address = saved_address();
         let ctx = egui::Context::default();
         theme::install(&ctx);
         let mut output = ctx.run_ui(Default::default(), |ui| {
