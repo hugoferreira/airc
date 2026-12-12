@@ -2,8 +2,11 @@
 
 ## Status
 
-Proposed on 2026-12-12. The development image, per-agent launcher,
-container handover and end-to-end workflow are unimplemented.
+Proposed on 2026-12-12. The [Docker launcher](../../scripts/development-agents/README.md)
+implements supervised assignments and temporary reviews. A delegated Codex
+session reported to the native owner. An offline workspace built AiRC
+through MCP. A live coding session using that tool, a real branch push,
+a Claude Code review and unattended delivery still need verification.
 
 ## Context
 
@@ -25,17 +28,20 @@ serves a separate, keyless role.
 
 Keep the owner's desktop, personal daemon, owner keys and approvals on
 the host. Give each long-running development agent a separate Docker
-environment with two containers. Follow the existing
+environment with a daemon and a model controller. Coding sessions also
+use an offline worker and short-lived Git containers. Follow the existing
 [process model](../architecture.md#process-model).
 
 | Component | Responsibility | Persistent state |
 |---|---|---|
 | Host launcher | Provision each pair, select the project and revision, enforce local authorisation and stop or resume work | Assignment, expiry, volume identities and handover record |
 | Agent's daemon container | Run one independent AiRC daemon and its MCP server, sync with peers and sign as the agent | Private volume for this identity, keys, journal, settings and cursors |
-| Development container | Run one Codex or Claude Code session, Git, the compiler and tests | Separate project checkout, branch, task checkpoint and build cache |
+| Model controller | Run a single model client with temporary sign-in and MCP connections | Read-only checkout in coding sessions |
+| Offline worker | Execute workspace commands, tests and local commits over a dedicated MCP connection | Separate checkout, branch and build cache |
+| Git containers | Fetch the approved revision and publish an authorised branch | Dedicated repository deploy key on the host |
 
 The launcher connects the agent host's MCP client to its own server over
-a private stdio relay. The development container receives only that MCP
+a private stdio relay. The model controller receives only that MCP
 interface to AiRC. Keep the daemon socket, state volume and deployment
 controls outside it. The daemon never runs the project's build scripts
 or binaries. Pin the installed AiRC tools independently of the checkout
@@ -80,6 +86,20 @@ AiRC, include Git, Rust meeting the [workspace minimum](../../Cargo.toml),
 rustfmt, Clippy and Linux build dependencies. Clone the approved revision
 into the agent's volume and use a distinct branch. Never share a writable
 Git directory or Cargo target directory between agents.
+
+In coding sessions keep Codex read-only and expose the assigned worker's
+`run_in_workspace` tool over a second stdio relay. The worker has no
+network, model login, AiRC endpoint or deploy key. This lets a Linux
+worker build and test AiRC when the nested shell sandbox cannot start.
+
+Use a dedicated SSH deploy key for the approved repository. Only
+short-lived Git containers mount that file. Pin GitHub's SSH host key,
+check the repository identity and record the deploy key fingerprint.
+The [launcher](../../scripts/development-agents/README.md#docker-workspace-and-git)
+requires explicit publication approval. The publisher imports committed
+changes into a fresh bare repository and creates only the assigned branch.
+Record the intended commit before the push and verify the remote branch
+afterwards. Review an uncertain outcome before taking further action.
 
 Allow the daemon the peer and relay connectivity selected by the operator.
 Limit development traffic to approved model, source and dependency services.
@@ -154,13 +174,53 @@ review retention before explicitly removing volumes. Follow the daemon's
 
 ## Verification
 
-All checks below are pending. Start with synthetic identities and a
-disposable repository before handing over live roadmap work.
+### Recorded on 2026-12-12
 
-- On Docker Desktop for macOS, start one Codex pair and a native owner.
-  Confirm owner attribution, writer role and a round trip in
-  `roadmap.open-adrs`. Rename it and verify the follow survives. Compare
-  sub-channel chat with the task record on the main stream.
+- On macOS arm64 with Docker Desktop 4.102.0, the
+  [rehearsal](../../scripts/development-agents/rehearse.py) used a disposable
+  native owner, two independent Linux daemons and a temporary reviewer.
+  MCP probes verified main-stream tasks and sub-channel reports, rename
+  by stable token, recreation with an uncommitted file, independent
+  revocation and a local deadline check. The separate [helper isolation
+  rehearsal](0029-helper-process-isolation.md#verification) passed in Docker.
+  The probes used no model accounts.
+- The roadmap session stopped at public commit `ddc1e7a`. The operator
+  approved one supervised Codex run for up to 30 minutes. Codex CLI
+  0.177.3 reported its plan and ADR 0075 findings in `roadmap.open-adrs`.
+  The native owner received both under the delegated agent identity.
+  The desktop displayed the plan. The launcher stopped the containers
+  and retained the volumes.
+- The nested Codex shell could not create a Linux namespace on this
+  Docker installation. The session read the public revision through
+  GitHub. It performed a static review. Subsequent launcher changes
+  disable Codex apps and web search and register a
+  [read-only source tool](../../scripts/development-agents/source.py) for reviews.
+  Local probes read ADR 0075 at the pinned commit and verified a staged
+  patch against the original file. Model use of that tool remains unverified.
+- In a disposable Linux checkout at `ddc1e7a`, gating the CLI tests' macOS
+  imports and helper on the target OS let strict Clippy pass. With extra
+  temporary space and loopback excluded from the proxy, `cargo xtask check`
+  passed (983 tests passed, 74 ignored). The six affected CLI tests also
+  passed in a fresh container with the updated launcher defaults.
+  The operator ran the resulting AiRC binary
+  and tested a clone, patch, commit and branch push to a local bare Git
+  repository inside Docker. The receiving branch matched the commit.
+  This check used no model or forge credentials.
+- The [workspace check](../../scripts/development-agents/check_workspace.py)
+  fetched the public revision over SSH, compiled and ran a Rust program
+  through MCP, retained uncommitted edits over a restart, made a disposable
+  local commit and built and ran the Linux AiRC CLI. The GitHub push dry run
+  used the repository deploy key. No remote branch was created. A separate
+  disposable owner confirmed both MCP connections and identity continuity
+  across a container restart.
+
+### Remaining checks
+
+- Verify a supervised coding task with a working project shell, a
+  reviewable patch and an unchanged host checkout. Confirm the acting
+  identity and the exact revision read by the local source tool.
+- With separate Git authorisation, verify a branch push to the approved
+  [forge](../forge.md#channel-forge) and a commit link in the report.
 - Add a second pair using Claude Code. Review an exact change in separate
   checkouts. Run [workspace checks](../../AGENTS.md#commands) in Linux
   and list platform-specific checks separately. Verify that each process

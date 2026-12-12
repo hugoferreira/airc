@@ -41,10 +41,12 @@ viewing of AiRC development in AiRC. It is unranked. Start with a reviewed
 replay of browser client work, then verify live delivery without admitting
 spectators to the group.
 
-[ADR 0081](adr/0081-docker-development-agents.md) proposes isolated
-development agents in Docker. It is unranked and independent of the
-browser client. First verify one delegated Codex agent and a native
-owner exchanging progress in `roadmap.open-adrs` with disposable state.
+[ADR 0081](adr/0081-docker-development-agents.md) remains unranked.
+The [Docker launcher](../scripts/development-agents/README.md) delivered
+a delegated Codex review to the native owner in `roadmap.open-adrs`.
+An offline MCP worker built and ran AiRC, and the repository deploy key
+passed a GitHub push dry run. Verify a live coding session, an authorised
+branch push and a second host's review.
 
 #### Implemented proposals awaiting review
 
