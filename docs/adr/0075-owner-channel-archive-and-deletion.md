@@ -576,6 +576,14 @@ until SQLite compacts the replacement. Both backup paths check pending
 compact reclamation. A restore from a copied journal still invalidates
 issued compact invitations under ADR 0069.
 
+The [compact expiry scenario](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
+checked two unused invitations to the same group on loopback. After
+deletion and restart the issuer kept both verifiers. When the first
+invitation expired, the issuer removed its verifier from the journal.
+The invitee reported `invitation_expired` and held no proof. The second
+invitation retrieved the exact signed deletion and group reads failed.
+Disabling removal of expired verifiers failed the journal check.
+
 The daemon fixture checks an exhausted invitation, refusal of stopped
 backup before reclamation, proof-only retrieval across both peers'
 restarts, and bearer removal from the invitee's journal and WAL. The

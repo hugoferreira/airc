@@ -26,6 +26,7 @@ use crate::common::Daemon;
 struct Lifecycle {
     local: Local,
     invitation: Option<invitation::Fixture>,
+    compact_invites: Option<[api::Invite; 2]>,
     join_progress: Vec<u8>,
     other_join: String,
     peer_owner: Option<Daemon>,

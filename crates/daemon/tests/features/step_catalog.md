@@ -179,6 +179,13 @@ A wait also reads back the ordinary message before it checks the pending request
 | Then | `backup refuses to copy the stale join record` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | When | `the invitee starts again` | [Invitation lifecycle](../local_requests/invitation.rs) |
 | Then | `the invitee can back up the journal` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Given | `the issuer gives the invitee two compact invitations with different expiry times` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the issuer still holds both invitation verifiers` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the first invitation expires` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the issuer removes only the first verifier` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee tries the expired invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| Then | `the join fails with invitation_expired without a deletion proof` | [Invitation lifecycle](../local_requests/invitation.rs) |
+| When | `the invitee uses the other invitation` | [Invitation lifecycle](../local_requests/invitation.rs) |
 
 ## Prepare and check signing journals
 

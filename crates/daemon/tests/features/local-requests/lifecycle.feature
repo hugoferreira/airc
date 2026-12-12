@@ -112,3 +112,20 @@ Feature: Local submission of signed channel lifecycle decisions
         | format  |
         | full    |
         | compact |
+
+  Rule: Deletion preserves the original expiry of each unused compact invitation
+
+    @compact_expiry
+    Scenario: The issuer removes only the expired verifier after restart
+      Given the issuer gives the invitee two compact invitations with different expiry times
+      When the primary identity prepares a deletion
+      And the primary identity completes the proof upload
+      And the lifecycle daemon restarts
+      Then the local lifecycle reports deleted
+      And the issuer still holds both invitation verifiers
+      When the first invitation expires
+      Then the issuer removes only the first verifier
+      When the invitee tries the expired invitation
+      Then the join fails with invitation_expired without a deletion proof
+      When the invitee uses the other invitation
+      Then the invitee receives the signed deletion and cannot read the group

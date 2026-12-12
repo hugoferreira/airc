@@ -1,8 +1,8 @@
-//! Unused invitations while a different holder is online.
+//! Unused invitations after group deletion.
 
 use std::time::Duration;
 
-use airc_api::{api, client};
+use airc_api::{api, client, text};
 use airc_crypto::suites::Hybrid;
 use airc_daemon::state::{Journal, Keys, Paths, Saved};
 use cucumber::{given, then, when};
@@ -22,7 +22,7 @@ pub(super) struct Fixture {
     issuer_addr: String,
 }
 
-async fn issue(issuer: &Daemon, channel: &str, compact: bool) -> api::Invite {
+async fn issue(issuer: &Daemon, channel: &str, compact: bool, ttl_ms: u64) -> api::Invite {
     let op = if compact {
         "channel_invite_compact"
     } else {
@@ -31,7 +31,7 @@ async fn issue(issuer: &Daemon, channel: &str, compact: bool) -> api::Invite {
     let invite = issuer
         .call(json!({
             "op": op, "channel": channel, "role": "reader", "history": "full",
-            "ttl_ms": 300_000, "uses": 1
+            "ttl_ms": ttl_ms, "uses": 1
         }))
         .await;
     serde_json::from_value(invite).unwrap()
@@ -56,7 +56,7 @@ async fn invitation(s: &mut Lifecycle, format: String) {
     s.invitation = Some(Fixture {
         holder,
         invitee: Daemon::start(&invitee_paths).await,
-        invite: issue(&issuer, &s.channel, compact).await,
+        invite: issue(&issuer, &s.channel, compact, 300_000).await,
         compact,
         issuer_addr: issuer.status().await.addr,
     });
@@ -177,7 +177,7 @@ async fn pending(s: &mut Lifecycle) {
 async fn other_join(s: &mut Lifecycle) {
     let f = s.invitation.take().unwrap();
     s.other_join = f.holder.create_group("Later").await.channel;
-    let other = issue(&f.holder, &s.other_join, false).await;
+    let other = issue(&f.holder, &s.other_join, false, 300_000).await;
     f.holder.stop().await;
     let pending: api::Channel = f
         .invitee
@@ -280,4 +280,111 @@ async fn backup(s: &mut Lifecycle) {
     // Stopped backup checks the copied join records directly.
     airc_daemon::backup(&Paths::at(recovered), &dir.join("verified"))
         .expect("the recovered journal should pass stopped backup");
+}
+
+#[given("the issuer gives the invitee two compact invitations with different expiry times")]
+async fn compact_invitations(s: &mut Lifecycle) {
+    let dir = s.local.directory.path();
+    let paths = Paths::at(dir.join("issuer"));
+    Keys::create_with_suite(&paths, Hybrid::ID, None).unwrap();
+    let issuer = Daemon::start(&paths).await;
+    s.name = "Release".into();
+    s.channel = issuer.create_group(&s.name).await.channel;
+    s.compact_invites = Some([
+        issue(&issuer, &s.channel, true, 10_000).await,
+        issue(&issuer, &s.channel, true, 300_000).await,
+    ]);
+    s.local.daemon = Some(issuer);
+}
+
+fn verifiers(s: &Lifecycle) -> [bool; 2] {
+    let state = airc_store::read_private(
+        &s.local.running().paths.journal(),
+        b"compact-capabilities/v1",
+    )
+    .unwrap()
+    .unwrap();
+    s.compact_invites
+        .as_ref()
+        .unwrap()
+        .each_ref()
+        .map(|invite| {
+            let token = text::compact::parse_invitation(&invite.invite).unwrap();
+            let verifier =
+                airc_proto::encode(&token.capability.secret.invitation_verifier()).unwrap();
+            state.windows(verifier.len()).any(|part| part == verifier)
+        })
+}
+
+#[then("the issuer still holds both invitation verifiers")]
+fn retained(s: &mut Lifecycle) {
+    assert_eq!(verifiers(s), [true, true]);
+    assert!(text::now_ms() < s.compact_invites.as_ref().unwrap()[0].expires_ms);
+}
+
+#[when("the first invitation expires")]
+async fn expire(s: &mut Lifecycle) {
+    let expiry = s.compact_invites.as_ref().unwrap()[0].expires_ms;
+    time::sleep(Duration::from_millis(expiry.saturating_sub(text::now_ms()))).await;
+}
+
+#[then("the issuer removes only the first verifier")]
+async fn removed(s: &mut Lifecycle) {
+    time::timeout(Duration::from_secs(10), async {
+        while verifiers(s)[0] {
+            time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the issuer retained the expired verifier");
+    assert_eq!(verifiers(s), [false, true]);
+}
+
+#[when("the invitee tries the expired invitation")]
+async fn expired_join(s: &mut Lifecycle) {
+    let issuer = s.local.daemon.take().unwrap();
+    let paths = Paths::at(s.local.directory.path().join("invitee"));
+    Keys::create_with_suite(&paths, Hybrid::ID, None).unwrap();
+    let invitee = Daemon::start(&paths).await;
+    invitee
+        .call(json!({"op":"peer_add","addr":issuer.status().await.addr}))
+        .await;
+    let expired = &s.compact_invites.as_ref().unwrap()[0];
+    let result = invitee
+        .try_call(json!({"op":"channel_join","channel":expired.invite}))
+        .await;
+    let Err(client::Error::Api(error)) = result else {
+        panic!("expected a join error, got {result:?}");
+    };
+    s.error = Some(error);
+    s.peer_owner = Some(issuer);
+    s.local.daemon = Some(invitee);
+}
+
+#[then("the join fails with invitation_expired without a deletion proof")]
+async fn no_proof(s: &mut Lifecycle) {
+    assert_eq!(s.error.as_ref().unwrap().code, "invitation_expired");
+    let status = s
+        .local
+        .running()
+        .try_call(json!({"op":"channel_lifecycle_status","channel":s.channel}))
+        .await;
+    assert!(
+        matches!(&status, Err(client::Error::Api(e)) if e.code == "unknown_channel"),
+        "{status:?}"
+    );
+}
+
+#[when("the invitee uses the other invitation")]
+async fn valid_join(s: &mut Lifecycle) {
+    let valid = &s.compact_invites.as_ref().unwrap()[1];
+    let result = s
+        .local
+        .running()
+        .try_call(json!({"op":"channel_join","channel":valid.invite}))
+        .await;
+    assert!(
+        matches!(&result, Err(client::Error::Api(e)) if e.code == "deleted_channel"),
+        "{result:?}"
+    );
 }
