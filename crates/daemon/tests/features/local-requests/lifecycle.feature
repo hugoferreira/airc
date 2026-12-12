@@ -64,3 +64,23 @@ Feature: Local submission of signed channel lifecycle decisions
     Then the preview reports a gap and withholds the statement
     When the primary identity previews the group and accepts partial history
     Then the preview reports a gap and includes the statement
+
+  Rule: A restored replica enforces a deletion as soon as it holds the proof
+
+    @restore_deletion
+    Scenario: A backup taken after purge supplies the deletion to an older backup
+      Given the primary identity creates the lifecycle group Release
+      And a member backs up the group with a message and a countdown and goes offline
+      When the primary identity prepares a deletion
+      And the primary identity completes the proof upload
+      Then the journal and managed state finish local purge
+      When the owner restores a backup taken after purge
+      Then the restored daemon holds the signed deletion and refuses group reads
+      When the member restores the older backup offline
+      Then the member can read the message and the countdown remains
+      When the member reconnects to the restored owner
+      Then the restored daemon holds the signed deletion and refuses group reads
+      And the journal and managed state finish local purge
+      And the member's countdown is gone
+      When the lifecycle daemon restarts
+      Then the restored daemon holds the signed deletion and refuses group reads

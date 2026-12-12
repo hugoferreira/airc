@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use airc_daemon::state;
 use airc_daemon::{Ended, Options, ProgramCheck};
-use airc_state::Paths;
 use airc_state::settings::{self, SettingsFile};
+use airc_state::{Paths, files};
 use secrecy::SecretString;
 use serde_json::json;
 
@@ -172,23 +172,27 @@ fn report(command: DaemonCommand, session: &Session) -> Result<Output, Failure> 
                 ),
                 (Some(found), None) => format!("format version {found}"),
             };
-            Ok(Output {
-                plain: Some(
-                    if journal.backup.is_some() {
-                        "upgrade"
-                    } else {
-                        "ok"
-                    }
-                    .to_owned(),
-                ),
-                text: format!("Local file formats checked\nJournal: {line}"),
-                value: json!({
+            let mut output = Output::single(
+                json!({
                     "journal_version": journal.found,
                     "reads_version": journal.reads,
                     "upgrade": journal.backup.is_some(),
                     "backup": journal.backup,
                 }),
-            })
+                if journal.backup.is_some() {
+                    "upgrade"
+                } else {
+                    "ok"
+                }
+                .to_owned(),
+                format!("Local file formats checked\nJournal: {line}"),
+            );
+            report_temporary_files(
+                &mut output,
+                &paths.dir,
+                files::parent(&paths.gui_settings()),
+            );
+            Ok(output)
         }
         DaemonCommand::ReleaseSigning { channel } => {
             let value = session.call(Request::SigningRelease { channel })?;
@@ -247,6 +251,41 @@ fn report(command: DaemonCommand, session: &Session) -> Result<Output, Failure> 
             value: session.call_any_version(Request::Stop)?,
             text: "Daemon stopping".to_owned(),
         }),
+    }
+}
+
+// A directory listing is advisory. A failed scan must not prevent the
+// service from validating a replacement program against its journal.
+fn report_temporary_files(
+    output: &mut Output,
+    state: &std::path::Path,
+    settings: &std::path::Path,
+) {
+    let mut found = false;
+    let separate = (state != settings).then_some(("settings", settings));
+    for (location, dir) in std::iter::once(("state", state)).chain(separate) {
+        match files::temporary_files(dir) {
+            Ok(names) if names.is_empty() => {}
+            Ok(names) => {
+                found = true;
+                output.text.push_str(&format!(
+                    "\nTemporary files in the {location} directory: {}",
+                    names.join(", ")
+                ));
+                output.value["temporary_files"][location] = json!(names);
+            }
+            Err(_) => {
+                output.text.push_str(&format!(
+                    "\nCould not check the {location} directory for temporary files."
+                ));
+                output.value["temporary_files"][location] = serde_json::Value::Null;
+            }
+        }
+    }
+    if found {
+        output.text.push_str(
+            "\nThese files may still be in use. Stop writers and verify ownership before cleanup.",
+        );
     }
 }
 
@@ -371,4 +410,28 @@ fn settings_failure(error: state::Error) -> Failure {
         state::Error::NewerVersion { .. } => failure("invalid_settings", error.to_string()),
         _ => error.into(),
     }
+}
+
+#[test]
+fn temporary_file_reports_distinguish_a_separate_settings_directory_and_a_failed_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings");
+    std::fs::create_dir(&settings).unwrap();
+    std::fs::write(settings.join(".tmpABC123"), b"partial").unwrap();
+    let mut output = Output::single(json!({}), "ok".into(), String::new());
+    report_temporary_files(&mut output, dir.path(), &settings);
+    assert_eq!(
+        output.value,
+        json!({"temporary_files": {"settings":[".tmpABC123"]}})
+    );
+
+    let mut output = Output::single(json!({}), "ok".into(), String::new());
+    report_temporary_files(&mut output, dir.path(), &settings.join(".tmpABC123"));
+    assert_eq!(output.value, json!({"temporary_files": {"settings":null}}));
+    assert!(
+        output
+            .text
+            .contains("Could not check the settings directory")
+    );
+    assert_eq!(output.plain.as_deref(), Some("ok"));
 }

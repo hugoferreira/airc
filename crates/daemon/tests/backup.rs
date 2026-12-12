@@ -456,8 +456,8 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     fs::write(&stage, &part).unwrap();
     let saved_stage = source.dir.join(".airc-daemon-aBc123");
     let desktop_stage = source.dir.join(".airc-desktop-abC987");
-    let unrelated = source.dir.join(".tmpaBc123");
-    for file in [&saved_stage, &desktop_stage, &unrelated] {
+    let legacy = source.dir.join(".tmpaBc123");
+    for file in [&saved_stage, &desktop_stage] {
         fs::write(file, b"interrupted write").unwrap();
     }
     let unreadable = history.join("needs-repair.archive");
@@ -495,6 +495,9 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
         }
     })).unwrap();
     fs::write(source.gui_settings(), &original_gui).unwrap();
+    // A generic name outside history/ can belong to another writer even
+    // when its contents match the desktop settings exactly.
+    fs::write(&legacy, &original_gui).unwrap();
 
     let actor = text::identity(&owner);
     saved.activity_reads.insert(
@@ -591,7 +594,12 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     assert!(!stage.exists());
     assert!(!saved_stage.exists());
     assert!(!desktop_stage.exists());
-    assert_eq!(fs::read(unrelated).unwrap(), b"interrupted write");
+    assert_eq!(fs::read(&legacy).unwrap(), original_gui);
+    assert_eq!(
+        airc_state::files::temporary_files(&source.dir).unwrap(),
+        [".tmpaBc123"]
+    );
+    assert!(!recovered.join(".tmpaBc123").exists());
     assert!(!history.join("deleted.archive").exists());
     assert!(!history.join("deleted-manifest.archive").exists());
     assert!(!history.join("deleted.part").exists());
@@ -698,6 +706,8 @@ async fn running_and_stopped_snapshots_gate_deleted_history() {
     daemon.stop().await;
     let stopped = directory.path().join("stopped");
     assert_eq!(backup(&source, &stopped).unwrap().files, reply.files);
+    assert!(!stopped.join(".tmpaBc123").exists());
+    assert_eq!(fs::read(&legacy).unwrap(), original_gui);
 
     // An unscoped legacy marker cannot be attributed offline.
     let mut needs_upgrade = Saved::load(&source).unwrap();

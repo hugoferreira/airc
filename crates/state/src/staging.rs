@@ -2,7 +2,7 @@
 //! lock may discard stages. Generic temporary names have no known owner.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::{Error, Paths, files, io_at};
 
@@ -24,7 +24,13 @@ pub(crate) fn prefix(path: &Path) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn pending(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Error> {
+pub(crate) fn matches_name(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix).is_some_and(|suffix| {
+        suffix.len() == RANDOM && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+pub(crate) fn pending(dir: &Path, prefix: &str) -> Result<Vec<String>, Error> {
     let mut stages = Vec::new();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -34,12 +40,11 @@ pub(crate) fn pending(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Error> {
     for entry in entries {
         let entry = entry.map_err(io_at(dir))?;
         let name = entry.file_name();
-        if let Some(suffix) = name.to_str().and_then(|s| s.strip_prefix(prefix))
-            && suffix.len() == RANDOM
-            && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        if let Some(name) = name.to_str()
+            && matches_name(name, prefix)
             && entry.file_type().map_err(io_at(&entry.path()))?.is_file()
         {
-            stages.push(entry.path());
+            stages.push(name.to_owned());
         }
     }
     Ok(stages)
@@ -47,11 +52,12 @@ pub(crate) fn pending(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Error> {
 
 pub(crate) fn discard(dir: &Path, prefix: &str) -> Result<(), Error> {
     let stages = pending(dir, prefix)?;
-    for stage in &stages {
-        fs::remove_file(stage).map_err(io_at(stage))?;
+    for name in &stages {
+        let stage = dir.join(name);
+        fs::remove_file(&stage).map_err(io_at(&stage))?;
     }
-    if let Some(stage) = stages.first() {
-        files::sync_parent(stage).map_err(io_at(dir))?;
+    if let Some(name) = stages.first() {
+        files::sync_parent(&dir.join(name)).map_err(io_at(dir))?;
     }
     Ok(())
 }

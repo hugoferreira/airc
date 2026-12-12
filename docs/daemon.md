@@ -82,7 +82,7 @@ Earlier versions used `$XDG_STATE_HOME/airc` on macOS. A command that uses the d
 - Version 3 of `keys.json` adds the peer authentication key. Its upgrade generates a fresh key and writes the file under the protection it had: in clear, sealed under the same passphrase and Argon2id cost, or as a new credential-store entry, after which the former entry is deleted on Unix. A file whose secrets are in clear is upgraded at startup; a sealed one needs the passphrase that `daemon run` reads, and a credential-store one the credential store. Reading public keys (`identity show`, `daemon check`) writes nothing. Earlier builds refuse version 3 and need `keys.json.v2`.
 - `owner-contacts.yaml` is the user's file and is never rewritten: version 1 is read as version 2, whose routes may also carry a peer authentication key. `subs.json`, `profile.json`, and `signing.json` have only had version 1. Version 2 of `daemon.yaml` adds `advertise_name`; startup upgrades a valid version 1 file and keeps the original bytes as `daemon.yaml.v1`. Earlier builds refuse version 2. A newer local format is refused with its path and version. For desktop settings see [Versions of `gui.yaml`](gui-settings.md#upgrade-history).
 - Upgrade copies are private on Unix (mode 0600). `keys.json.v1`, and `keys.json.v2` of a file in clear, hold the secret keys in clear: `identity protect` (with or without `--keyring`) and `identity store` remove such a backup after the protected file is written, and report each path removed in `removed_backups` and in a line of text output. `identity unprotect` keeps them. A sealed `keys.json.v2` stays sealed under the passphrase it had. The `state.json` backups can hold invitation secrets. Remove the copies after verifying the upgraded state if you no longer need them.
-- `airc daemon check` reads the public keys, saved state, sub-identity records, local profile, daemon settings, and journal version without upgrading the originals. A journal that needs an upgrade is copied to a private temporary directory, `.journal-check-*`, whose lock file the check holds; `.journal-check.lock` orders making these directories with removing them. Both lock files have mode 0600. The copy is upgraded, read, and removed. A directory left by a check that was killed is removed by the next check and when the daemon starts. The check needs no passphrase and can run while the daemon serves the directory. The JSON result has `journal_version` (null without a journal), `reads_version`, `upgrade`, and `backup` (the name of the journal copy the next start keeps, or null). `--plain` prints `upgrade` when the journal needs an upgrade and `ok` otherwise. Failures use `not_initialized`, `invalid_settings`, or `state_directory`.
+- `airc daemon check` reads the public keys, saved state, sub-identity records, local profile, daemon settings, and journal version without upgrading the originals. A journal that needs an upgrade is copied to a private temporary directory, `.journal-check-*`, whose lock file the check holds; `.journal-check.lock` orders making these directories with removing them. Both lock files have mode 0600. The copy is upgraded, read, and removed. A directory left by a check that was killed is removed by the next check and when the daemon starts. The check needs no passphrase and can run while the daemon serves the directory. The JSON result has `journal_version` (null without a journal), `reads_version`, `upgrade`, and `backup` (the name of the journal copy the next start keeps, or null). `--plain` prints `upgrade` when the journal needs an upgrade and `ok` otherwise. Text and JSON also [report generic temporary files](#backup-and-restore) for review. Failures use `not_initialized`, `invalid_settings`, or `state_directory`.
 - A failed journal write stops the daemon. Nothing is sent after it and the request in progress fails: an entry sent and not recorded would be written again at the same log position after a restart, which is a fork.
 - A second daemon cannot claim a state directory while the first holds `daemon.lock`. On Unix the socket also detects a running build from before that lock was introduced.
 - A daemon holds one identity of its own, and the sub-identities that identity created. Without a delegation the identity is its own owner.
@@ -160,9 +160,24 @@ use reserved names starting with `.airc-daemon-`. Desktop settings use
 `.airc-desktop-` in the settings directory. Each name ends in six random
 letters or digits. During deletion the corresponding writer removes these
 unpublished files under its lock. A backup waits while any remain.
-Generic temporary files from older builds outside `history/` lack reliable
-ownership information and are left alone. Published upgrade copies and
-user exports remain outside the sweep.
+Published upgrade copies and user exports remain outside the sweep.
+
+Older builds could leave a partial or complete replacement under a generic
+name such as `.tmpaBc123`. To review these files before a manual copy or
+after a restore, run `airc daemon check`. It lists regular files named
+`.tmp` followed by six ASCII letters or digits directly in the state and
+settings directories. It skips symbolic links and subdirectories. It
+neither reads the contents nor removes the files. Stop the daemon, desktop
+and other writers and verify ownership before removing any file. A match
+can belong to an active writer or another program. Treat the files as
+private. A whole-directory copy can include them. `airc daemon backup`
+omits them.
+
+The optional JSON field `temporary_files` groups sorted names under
+`state` and, for a separate directory, `settings`. Empty lists are
+omitted. A failed listing gives `null` for that directory and a warning
+in text mode. This advisory check leaves `--plain` and the exit status
+unchanged.
 
 A copy of `journal.db` alone, taken while the daemon runs, can omit
 committed transactions that are still in `journal.db-wal`, and can be
@@ -202,6 +217,11 @@ stopped for good. A restored copy starts with the
 writes nothing in a channel until peers show its latest entries there, or
 until `airc daemon release-signing`
 ([ADR 0037](adr/0037-resume-signing-after-restoring-state.md)).
+A backup taken before deletion can still show the group offline. Once the
+restored daemon receives the signed deletion, it refuses group reads and
+purges the local copy. A backup taken after purge retains the tombstone.
+[Restore test](adr/0075-owner-channel-archive-and-deletion.md#verification)
+
 Check a restore by reading the latest known entry, `message later` for
 reminders, and a message of an imported history archive with the original
 peers offline. The copy holds the secret keys as `keys.json` stores them,

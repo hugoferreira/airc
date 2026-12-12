@@ -83,6 +83,47 @@ fn a_stream_wait_wakes_when_the_stream_is_marked_unread() {
 }
 
 #[test]
+fn daemon_check_flags_unattributed_temporary_files_without_reading_or_copying_them() {
+    let party = Party::new("check-temporary");
+    let names = [".tmpA2bc00", ".tmpz9ZY12"];
+    for name in names.into_iter().rev().chain([
+        ".tmpab123",
+        ".tmpab12345",
+        ".tmpab_123",
+        ".airc-daemon-abc123",
+    ]) {
+        fs::write(party.dir.join(name), b"private data").unwrap();
+    }
+    fs::create_dir(party.dir.join(".tmpdir123")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(party.dir.join(names[0]), party.dir.join(".tmplnk123")).unwrap();
+
+    assert_eq!(
+        party.json(&["daemon", "check"]),
+        json!({"journal_version": null, "reads_version": 34, "upgrade": false, "backup": null,
+            "temporary_files": {"state": names}})
+    );
+    assert_eq!(
+        party.plain(&["daemon", "check"], None),
+        (
+            "Local file formats checked\nJournal: none yet\nTemporary files in the state directory: .tmpA2bc00, .tmpz9ZY12\nThese files may still be in use. Stop writers and verify ownership before cleanup.\n".to_owned(),
+            String::new(),
+            0
+        )
+    );
+    assert_eq!(
+        party.plain(&["--plain", "daemon", "check"], None),
+        ("ok\n".to_owned(), String::new(), 0)
+    );
+    let copy = tempfile::tempdir().unwrap();
+    party.json(&["daemon", "backup", "--to", copy.path().to_str().unwrap()]);
+    for name in names {
+        assert_eq!(fs::read(party.dir.join(name)).unwrap(), b"private data");
+        assert!(!copy.path().join(name).exists());
+    }
+}
+
+#[test]
 fn daemon_check_reads_the_state_a_start_needs_and_changes_nothing() {
     let mut party = Party::new("check");
     // Before a first start there is no journal.

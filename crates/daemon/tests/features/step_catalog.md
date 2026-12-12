@@ -158,6 +158,13 @@ A wait also reads back the ordinary message before it checks the pending request
 | Given | `the primary identity holds a group with a history gap` | [Lifecycle requests](../local_requests/lifecycle.rs#L304) |
 | When | `^the primary identity previews the group (and accepts\|without accepting) partial history$` | [Lifecycle requests](../local_requests/lifecycle.rs#L353) |
 | Then | `^the preview reports a gap and (includes\|withholds) the statement$` | [Lifecycle requests](../local_requests/lifecycle.rs#L369) |
+| Given | `a member backs up the group with a message and a countdown and goes offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L455) |
+| When | `the owner restores a backup taken after purge` | [Lifecycle requests](../local_requests/lifecycle.rs#L481) |
+| Then | `the restored daemon holds the signed deletion and refuses group reads` | [Lifecycle requests](../local_requests/lifecycle.rs#L491) |
+| When | `the member restores the older backup offline` | [Lifecycle requests](../local_requests/lifecycle.rs#L507) |
+| Then | `the member can read the message and the countdown remains` | [Lifecycle requests](../local_requests/lifecycle.rs#L514) |
+| When | `the member reconnects to the restored owner` | [Lifecycle requests](../local_requests/lifecycle.rs#L528) |
+| Then | `the member's countdown is gone` | [Lifecycle requests](../local_requests/lifecycle.rs#L545) |
 
 ## Prepare and check signing journals
 

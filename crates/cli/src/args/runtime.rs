@@ -49,7 +49,9 @@ pub(crate) enum DaemonCommand {
     /// state, the sub-identity records, the profile, and the format version
     /// of the journal. It copies an older journal, upgrades the copy, reads
     /// it, and then deletes it. The command does not need a passphrase. It
-    /// can run while the daemon uses the directory.
+    /// can run while the daemon uses the directory. Text and JSON also
+    /// list files with generic temporary names for manual review. An
+    /// active writer or another program may own them.
     Check,
     /// Write a consistent copy of the state directory to a new directory.
     ///

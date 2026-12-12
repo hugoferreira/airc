@@ -448,3 +448,105 @@ async fn terminal_reads(s: &mut Lifecycle, code: String) {
         }
     }
 }
+
+const MESSAGE: &str = "Before deletion";
+const COUNTDOWN: &str = "Countdown before deletion";
+
+#[given("a member backs up the group with a message and a countdown and goes offline")]
+async fn member_backup(s: &mut Lifecycle) {
+    let dir = s.local.directory.path();
+    let paths = Paths::at(dir.join("member"));
+    let member = Daemon::create(&paths, false).await;
+    let owner = s.local.running();
+    member.join_writer(owner, &s.channel).await;
+    member.wait_for_admission(&s.channel).await;
+    owner.deliver(&member, &s.channel, MESSAGE, &mut 0).await;
+    std::fs::write(
+        paths.gui_settings(),
+        serde_json::to_vec(&json!({
+            "version": airc_state::settings::desktop::VERSION,
+            "countdowns": [{"channel": s.channel, "at_ms": 60_000, "text": COUNTDOWN}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let _: api::Backup = member
+        .request(api::Request::DaemonBackup {
+            to: api::BackupPath::from_path(&dir.join("before")),
+        })
+        .await;
+    member.stop().await;
+}
+
+#[when("the owner restores a backup taken after purge")]
+async fn restore_after(s: &mut Lifecycle) {
+    let owner = s.local.daemon.take().unwrap();
+    let paths = owner.paths.clone();
+    owner.stop().await;
+    let copy = Paths::at(s.local.directory.path().join("after"));
+    airc_daemon::backup(&paths, &copy.dir).unwrap();
+    s.local.daemon = Some(Daemon::start(&copy).await);
+}
+
+#[then("the restored daemon holds the signed deletion and refuses group reads")]
+async fn restored_deletion(s: &mut Lifecycle) {
+    let status = s.status().await;
+    assert_eq!(status.state, api::ChannelLifecycleState::Deleted);
+    assert_eq!(status.proof.as_deref(), Some(s.digest.as_str()));
+    let read = s
+        .local
+        .running()
+        .try_call(json!({"op":"message_read","channel":s.channel}))
+        .await;
+    assert!(
+        matches!(&read, Err(client::Error::Api(error)) if error.code == "deleted_channel"),
+        "{read:?}"
+    );
+}
+
+#[when("the member restores the older backup offline")]
+async fn restore_before(s: &mut Lifecycle) {
+    s.local.daemon.take().unwrap().stop().await;
+    let copy = Paths::at(s.local.directory.path().join("before"));
+    s.local.daemon = Some(Daemon::start(&copy).await);
+}
+
+#[then("the member can read the message and the countdown remains")]
+async fn before_reconnect(s: &mut Lifecycle) {
+    let page: api::Messages = s
+        .local
+        .primary(json!({"op":"message_read","channel":s.channel}))
+        .await;
+    assert!(page.items.iter().any(|item| item.text == MESSAGE));
+    assert!(
+        std::fs::read_to_string(s.local.running().paths.gui_settings())
+            .unwrap()
+            .contains(COUNTDOWN)
+    );
+}
+
+#[when("the member reconnects to the restored owner")]
+async fn reconnect(s: &mut Lifecycle) {
+    let owner = Daemon::start(&Paths::at(s.local.directory.path().join("after"))).await;
+    s.local
+        .running()
+        .call(json!({"op":"peer_add","addr":owner.status().await.addr}))
+        .await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while s.status().await.state == api::ChannelLifecycleState::Open {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the member did not learn the deletion");
+    owner.stop().await;
+}
+
+#[then("the member's countdown is gone")]
+fn countdown_removed(s: &mut Lifecycle) {
+    assert!(
+        !std::fs::read_to_string(s.local.running().paths.gui_settings())
+            .unwrap()
+            .contains(COUNTDOWN)
+    );
+}

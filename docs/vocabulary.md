@@ -194,6 +194,7 @@ The documents that state the rules are linked from each section.
 | Signing marker | `signing.json`: which file the journal was and the highest own positions, recorded outside the journal to detect a restored copy | `state::signing`, `Paths::signing` |
 | Retention | The point before which a node no longer keeps a channel's content | `channel retain` |
 | State directory | A daemon's files: keys, journal, saved state, settings | `Paths`, `airc-state` |
+| Generic temporary file | A regular file named `.tmp` followed by six ASCII letters or digits. Outside the managed history directory the name gives no reliable evidence of ownership. | `airc_state::files::is_temporary_name`, `temporary_files`, `daemon check` |
 | Settings file | A YAML file of a state directory that the user may edit, with the `version` of its format: `daemon.yaml` and the desktop client's `gui.yaml` | `airc_state::settings::SettingsFile` |
 | Child process | A program a client runs and waits for within a time limit, such as OpenSSH for discovery or `airc` from the desktop client. Not "helper process" | `airc_api::process` |
 | Change counter | The daemon's count of changes clients read, which they long-poll | `changes` |

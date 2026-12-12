@@ -36,7 +36,8 @@ rechecks visible forwards when a source disappears or its archive proof
 changes. SSH clients check cached countdowns and mute imports on reconnect.
 The [writer locks](../daemon.md#state-directory) protect cleanup of new
 staging files outside the history directory. Older generic temporary
-files outside that directory have no reliable owner marker.
+files outside that directory have no reliable owner marker. The
+[daemon check](../daemon.md#backup-and-restore) lists them for manual review.
 The clients list authenticated peer reports of proof receipt. Signed
 claims of application and the remaining [release checks](#verification)
 are outstanding.
@@ -686,6 +687,18 @@ exports both draft formats, loads signed proofs, refuses another group
 or daemon identity, and confirms closure and local purge in the Channel
 window.
 
+The [restore scenario](../../crates/daemon/tests/features/local-requests/lifecycle.feature)
+starts two loopback daemons from separate backups. The owner's stopped
+backup taken after purge retains the deletion and refuses reads. The
+member's running backup taken before deletion still supplies a message
+and a desktop countdown offline. After reconnecting to the restored owner,
+the member selects the same proof, refuses reads, completes local purge
+and removes the countdown. Reads remain closed after another restart.
+Run `cargo xtask scenario daemon-lifecycle restore_deletion` to repeat it.
+The [backup fixture](../../crates/daemon/tests/backup.rs) also checks that a
+generic temporary file containing old desktop settings stays outside
+both running and stopped snapshots.
+
 Verify these cases before release.
 
 - In the node simulation, accept a creating owner's proof for a group
@@ -715,8 +728,7 @@ Verify these cases before release.
   channel data from the live journal, WAL, checkpoint, and managed files.
   Exercise a full mailbox and concurrent backup and deletion from separate
   processes. Check both running and stopped backup admission while purge
-  is pending. Restore both a post-purge backup and an older backup that
-  later learns the deletion.
+  is pending.
 - In CLI, MCP, and desktop, exercise the same authority and lifecycle state
   across the surfaces, including offline-owner submission, the desktop
   confirmation, archived history navigation, terminal wait results, and
